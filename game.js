@@ -31,7 +31,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_files.js
+// include: .uewasm-src/UEWASM-main/runtime/web/uew_files.js
 // Game files fetched on demand in 1 MB blocks (host_remote.c). data/index.txt lists every file;
 // data/<id> is its first part and data/<id>.<n> the rest.
 ((() => {
@@ -121,6 +121,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   };
   F.seen = new Set;
   F.refetched = 0;
+  F.fetched = 0;
+  F.puts = 0;
   // ?cachetrace=1: every block the game reads (its key) and every block that arrives (-key-1), in order, to replay
   // against other cache sizes and policies offline
   const TR = F.trace = new URLSearchParams(location.search).get("cachetrace") ? [] : null;
@@ -131,6 +133,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
     if (F.seen.has(k)) F.refetched += buf.byteLength; else F.seen.add(k);
     F.cache.set(k, buf);
     F.cacheBytes += buf.byteLength;
+    // every 128 blocks (128 MiB): what the cache costs and what a too-small one re-downloads (uewasm-cli test reads this)
+    if (++F.puts % 128 === 0) console.log(`[files] cache ${F.cacheBytes >> 20} MB of ${F.cacheMax >> 20} MB; ${F.fetched >> 20} MB downloaded, ${F.refetched >> 20} MB refetched`);
     while (F.cacheBytes > F.cacheMax) {
       const [k0, v0] = F.cache.entries().next().value;
       F.cache.delete(k0);
@@ -145,9 +149,11 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
     if (E) {
       const b = E.part(name(id, part));
       if (!b) throw new Error(`missing embedded part ${name(id, part)}`);
+      const buf = new Uint8Array(await (from == null ? b : b.slice(from, to)).arrayBuffer());
+      F.fetched += buf.byteLength;
       return {
         status: from == null ? 200 : 206,
-        buf: new Uint8Array(await (from == null ? b : b.slice(from, to)).arrayBuffer())
+        buf
       };
     }
     const r = await fetch(url(id, part), from == null ? {} : {
@@ -156,9 +162,11 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
       }
     });
     if (!r.ok) throw new Error(`HTTP ${r.status} for ${url(id, part)}`);
+    const buf = new Uint8Array(await r.arrayBuffer());
+    F.fetched += buf.byteLength;
     return {
       status: r.status,
-      buf: new Uint8Array(await r.arrayBuffer())
+      buf
     };
   };
   // where each block of a file sits: raw files are plain slices, deflated ones follow the size list in the index
@@ -499,8 +507,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   });
 }))();
 
-// end include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_files.js
-// include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_save.js
+// end include: .uewasm-src/UEWASM-main/runtime/web/uew_files.js
+// include: .uewasm-src/UEWASM-main/runtime/web/uew_save.js
 // The save folder lives in IndexedDB so progress and settings survive reloads.
 ((() => {
   if (typeof ENVIRONMENT_IS_PTHREAD != "undefined" && ENVIRONMENT_IS_PTHREAD) return;
@@ -523,6 +531,29 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
     addRunDependency("uew-save");
     FS.syncfs(true, e => {
       if (e) err(`[save] ${e}`);
+      // ?clearsave=path/in/the/save/folder deletes that file or folder first (a stale download cache, a broken save)
+      const clear = typeof location != "undefined" && new URLSearchParams(location.search).get("clearsave");
+      if (clear && !clear.split(/[\\/]/).includes("..")) {
+        const rm = p => {
+          let st;
+          try {
+            st = FS.stat(p);
+          } catch (_) {
+            return 0;
+          }
+          if (!FS.isDir(st.mode)) {
+            FS.unlink(p);
+            return 1;
+          }
+          let n = 0;
+          for (const k of FS.readdir(p)) if (k != "." && k != "..") n += rm(p + "/" + k);
+          FS.rmdir(p);
+          return n;
+        };
+        const p = dir + "/" + clear.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+        out(`[save] cleared ${p}: ${rm(p)} files`);
+        flush();
+      }
       // tests: window.uewSeedFiles = { "path/under/the/save/folder": base64 } puts files in place before the game starts
       const seed = typeof window !== "undefined" && window.uewSeedFiles;
       if (seed) for (const [rel, b64] of Object.entries(seed)) {
@@ -556,8 +587,140 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   });
 }))();
 
-// end include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_save.js
-// include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_debug.js
+// end include: .uewasm-src/UEWASM-main/runtime/web/uew_save.js
+// include: .uewasm-src/UEWASM-main/runtime/web/uew_wisp.js
+// Real network connections through a WISP server (github.com/MercuryWorkshop/wisp-protocol): TCP and UDP streams
+// multiplexed over one WebSocket. With a WISP server configured (--wisp / --wisp-url at build time, ?wisp=URL in the page
+// address, ?wisp=0 to turn it off) every host name and address the game uses that no offline backend takes goes out
+// for real: the game's own HTTPS, the EOS SDK, game servers. TLS is the game's own (its OpenSSL), end to end, so the
+// WISP server only relays encrypted bytes. The runtime's sockets reach this through Module.uewNet.wisp (uew_host.js).
+((() => {
+  if (typeof location === "undefined" || location.protocol === "file:") return;
+  const q = new URLSearchParams(location.search);
+  const cfg = Module.uewWisp || {};
+  let url = q.has("wisp") ? q.get("wisp") : cfg.url || "";
+  if (!url || url === "0") return;
+  if (url === "origin") url = location.origin.replace(/^http/i, "ws") + "/wisp/";
+  if (!/\/$/.test(url)) url += "/";
+  const debug = /[?&]netdebug=1/.test(location.search);
+  const TCP = 1, UDP = 2, CONNECT = 1, DATA = 2, CONTINUE = 3, CLOSE = 4;
+  const enc = new TextEncoder;
+  let ws = null, opened = false, initial = null, nextId = 1, waiting = [];
+  const streams = new Map;
+  function frame(type, id, payload) {
+    const f = new Uint8Array(5 + payload.length);
+    f[0] = type;
+    new DataView(f.buffer).setUint32(1, id, true);
+    f.set(payload, 5);
+    return f;
+  }
+  function put(f) {
+    if (opened) ws.send(f); else waiting.push(f);
+  }
+  function flush(s) {
+    while (s.pending.length && s.buf > 0) {
+      put(frame(DATA, s.id, s.pending.shift()));
+      s.buf--;
+    }
+  }
+  function end(s, why) {
+    if (!streams.has(s.id)) return;
+    streams.delete(s.id);
+    if (debug) console.log(`[wisp] ${s.host}:${s.port} closed (${why})`);
+    s.c.end();
+  }
+  function connect() {
+    opened = false;
+    initial = null;
+    ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      opened = true;
+      console.log("[wisp] connected to " + url);
+      for (const f of waiting.splice(0)) ws.send(f);
+    };
+    ws.onmessage = e => {
+      const d = new Uint8Array(e.data);
+      if (d.length < 5) return;
+      const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+      const type = d[0], id = dv.getUint32(1, true);
+      if (type === CONTINUE) {
+        const n = dv.getUint32(5, true);
+        if (id === 0) {
+          initial = n;
+          for (const s of streams.values()) if (s.buf === null) {
+            s.buf = n;
+            flush(s);
+          }
+        } else {
+          const s = streams.get(id);
+          if (s) {
+            s.buf = n;
+            flush(s);
+          }
+        }
+        return;
+      }
+      const s = streams.get(id);
+      if (!s) return;
+      if (type === DATA) s.c.push(d.slice(5)); else if (type === CLOSE) end(s, "reason 0x" + (d[5] || 0).toString(16));
+    };
+    ws.onclose = ws.onerror = () => {
+      if (ws === null) return;
+      const was = opened;
+      ws = null;
+      opened = false;
+      if (!was) console.log("[wisp] can't reach " + url);
+      for (const s of [ ...streams.values() ]) end(s, "WISP connection lost");
+      waiting = [];
+    };
+  }
+  Module.uewNet = Module.uewNet || {};
+  Module.uewNet.wisp = {
+    url,
+    // everything but this machine: the server decides what it will reach
+    ok: host => !/^(localhost|127\.|0\.0\.0\.0$|::1$)/i.test(host),
+    open(host, port, udp) {
+      if (!ws) connect();
+      const id = nextId++;
+      const c = {};
+      const s = {
+        id,
+        host,
+        port,
+        udp,
+        c,
+        buf: udp ? Infinity : initial,
+        pending: []
+      };
+      c.send = data => {
+        if (!streams.has(id)) return;
+        if (s.udp) put(frame(DATA, id, data)); else {
+          s.pending.push(data);
+          if (s.buf !== null) flush(s);
+        }
+      };
+      c.close = () => {
+        if (!streams.has(id)) return;
+        streams.delete(id);
+        put(frame(CLOSE, id, Uint8Array.of(2)));
+      };
+      streams.set(id, s);
+      const name = enc.encode(host);
+      const p = new Uint8Array(3 + name.length);
+      p[0] = udp ? UDP : TCP;
+      p[1] = port & 255;
+      p[2] = port >> 8;
+      p.set(name, 3);
+      put(frame(CONNECT, id, p));
+      if (debug) console.log(`[wisp] open ${udp ? "udp" : "tcp"} ${host}:${port}`);
+      return c;
+    }
+  };
+}))();
+
+// end include: .uewasm-src/UEWASM-main/runtime/web/uew_wisp.js
+// include: .uewasm-src/UEWASM-main/runtime/web/uew_debug.js
 // Debug panel: \ or Insert shows it. Live numbers, switches that apply on reload, and tools that save a log, dump the
 // green threads or capture a frame to a file.
 ((() => {
@@ -750,7 +913,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   }, true);
 }))();
 
-// end include: C:\Users\Liggy\AppData\Local\Temp\_MEI00008cf02\runtime\web\uew_debug.js
+// end include: .uewasm-src/UEWASM-main/runtime/web/uew_debug.js
 var programArgs = [];
 
 var thisProgram = "./this.program";
@@ -4196,7 +4359,7 @@ var UTF8ToString_cache = {};
   ptr >>>= 0;
   // Only cache full string reads (when maxBytesToRead is omitted).
   // We use `== null` here since its shorter than `=== undefined`
-  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 3624028;
+  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 3618924;
   if (useCache) {
     var rtn = UTF8ToString_cache[ptr];
     if (rtn != null) {
@@ -6434,14 +6597,18 @@ function _net_avail(id) {
 function _net_claim(name) {
   name >>>= 0;
   const n = Module.uewNet;
-  if (!n || !n.claim) return 0;
+  if (!n) return 0;
   const s = UTF8ToString(name);
-  if (!n.claim(s)) return 0;
-  n.names = n.names || [ "" ];
-  let i = n.names.indexOf(s);
+  const wisp = !(n.claim && n.claim(s));
+  if (wisp && !(n.wisp && n.wisp.ok(s))) return 0;
+  n.names = n.names || [ null ];
+  let i = n.names.findIndex(r => r && r.name === s && r.wisp === wisp);
   if (i < 0) {
     i = n.names.length;
-    n.names.push(s);
+    n.names.push({
+      name: s,
+      wisp
+    });
   }
   return i;
 }
@@ -6454,9 +6621,11 @@ function _net_close(id) {
   }
 }
 
-function _net_open(route, port) {
+function _net_open(route, port, udp) {
   const n = Module.uewNet;
-  const c = n && n.open ? n.open(n.names[route], port) : null;
+  const r = n && n.names ? n.names[route] : null;
+  if (!r) return 0;
+  const c = r.wisp ? n.wisp.open(r.name, port, !!udp) : n.open ? n.open(r.name, port) : null;
   if (!c) return 0;
   n.conns = n.conns || [ null ];
   const id = n.conns.length;
@@ -7197,7 +7366,7 @@ function _uewg_draw(p) {
     for (let k = 0; k < nvb; k++) {
       const slot = I[i], id = I[i + 1], off = I[i + 2], o = slot * 3;
       if (st.vb[o] !== id || st.vb[o + 1] !== off) {
-        pass.setVertexBuffer(slot, id < 0 ? g.zeroVB() : g.o[id], off);
+        pass.setVertexBuffer(slot, id === -3 ? g.ring : id < 0 ? g.zeroVB() : g.o[id], off);
         st.vb[o] = id;
         st.vb[o + 1] = off;
       }
@@ -7231,7 +7400,7 @@ function _uewg_draw(p) {
     // count -1: indirect, with the arguments buffer and offset in place of instances and first
     if (indexed) {
       if (st.ib[0] !== I[i] || st.ib[1] !== I[i + 1] || st.ib[2] !== I[i + 2]) {
-        pass.setIndexBuffer(g.o[I[i]], I[i + 1] ? "uint32" : "uint16", I[i + 2]);
+        pass.setIndexBuffer(I[i] === -3 ? g.ring : g.o[I[i]], I[i + 1] ? "uint32" : "uint16", I[i + 2]);
         st.ib.set(I.subarray(i, i + 3));
       }
       if (count === -1) pass.drawIndexedIndirect(g.o[instances], first); else pass.drawIndexed(count, instances, first, baseVertex, firstInstance);
@@ -7645,7 +7814,7 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
     errors: 0,
     ring: device.createBuffer({
       size: ringSize,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
     }),
     ringPtr,
     enc: null,
@@ -8455,7 +8624,10 @@ function _uewg_present(view, ringUsed) {
   if (g.prof) g.prof.frameEnd();
   // long frames: what happened in them (new shaders and pipelines, file downloads)
   const now = performance.now(), h = g.hitch, F = Module.uewFiles || {};
-  if (h.last && now - h.last > 100 && g.frames > 60 && h.logged < 300) {
+  const dt = h.last ? now - h.last : 0, prev = h.avg || dt;
+  if (h.last) h.avg = h.avg ? h.avg * .9 + dt * .1 : dt;
+  // a hitch: over 100 ms and well over the recent frames (a slow device's every frame isn't one)
+  if (h.last && dt > 100 && dt > 2.5 * prev && g.frames > 60 && h.logged < 300) {
     h.logged++;
     console.log(`[hitch] ${(now - h.last).toFixed(0)} ms frame: ${h.sh + h.psh} new shaders, ${h.pipe + h.ppipe} new pipelines (this frame and the one before), ${h.rb} GPU readbacks, ` + `${(((F.fetched || 0) - h.bytes) / 1048576).toFixed(1)} MB in ${(F.requests || 0) - h.req} downloads (${((F.fetchMs || 0) - h.fms).toFixed(0)} ms waiting)`);
   }
