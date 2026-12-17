@@ -388,7 +388,7 @@ if (ENVIRONMENT_IS_NODE) {
     qset: new Set
   };
   const pump = () => {
-    while (T.pos < T.plan.length && T.q.length < 160) {
+    while (T.pos < T.plan.length && T.q.length < 32) {
       const [id, b0, n] = T.plan[T.pos++];
       if (!F.files[id]) continue;
       const last = Math.floor((F.files[id].size - 1) / BLOCK), b1 = Math.min(last, b0 + n - 1);
@@ -488,7 +488,11 @@ if (ENVIRONMENT_IS_NODE) {
     for (let b = b0; b <= b1; b++) {
       const k = key(id, b);
       if (F.failed.has(k)) return 1;
-      if (!get(k)) return 0;
+      if (!get(k)) {
+        // a small cache can evict a block while the game waits for it: fetch it again instead of waiting forever
+        if (!F.pending.has(k)) blocks(id, b, b);
+        return 0;
+      }
     }
     return 1;
   };
