@@ -29,9 +29,26 @@ var ENVIRONMENT_IS_NODE = globalThis.process?.versions?.node && globalThis.proce
 
 var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIRONMENT_IS_WORKER;
 
+// Three configurations we can be running in:
+// 1) We could be the application main() thread running in the main JS UI thread. (ENVIRONMENT_IS_WORKER == false and ENVIRONMENT_IS_PTHREAD == false)
+// 2) We could be the application main() running directly in a worker. (ENVIRONMENT_IS_WORKER == true, ENVIRONMENT_IS_PTHREAD == false)
+// 3) We could be an application pthread running in a worker. (ENVIRONMENT_IS_WORKER == true and ENVIRONMENT_IS_PTHREAD == true)
+// The way we signal to a worker that it is hosting a pthread is to construct
+// it with a specific name.
+var ENVIRONMENT_IS_PTHREAD = ENVIRONMENT_IS_WORKER && globalThis.name == "em-pthread";
+
+if (ENVIRONMENT_IS_NODE) {
+  var worker_threads = require("node:worker_threads");
+  globalThis.Worker = worker_threads.Worker;
+  ENVIRONMENT_IS_WORKER = !worker_threads.isMainThread;
+  // Under node we set `workerData` to `em-pthread` to signal that the worker
+  // is hosting a pthread.
+  ENVIRONMENT_IS_PTHREAD = ENVIRONMENT_IS_WORKER && worker_threads.workerData == "em-pthread";
+}
+
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: .uewasm-src/UEWASM-main/runtime/web/uew_files.js
+// include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_files.js
 // Game files fetched on demand in 1 MB blocks (host_remote.c). data/index.txt lists every file;
 // data/<id> is its first part and data/<id>.<n> the rest.
 ((() => {
@@ -439,7 +456,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
     let done = 0;
     for (let i = 0; i < bufs.length; i++) {
       const s = i ? 0 : off - b0 * BLOCK, n = Math.min(bufs[i].length - s, len - done);
-      HEAPU8.set(bufs[i].subarray(s, s + n), dst + done >>> 0);
+      (growMemViews(), HEAPU8).set(bufs[i].subarray(s, s + n), dst + done >>> 0);
       done += n;
     }
     return done;
@@ -507,8 +524,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   });
 }))();
 
-// end include: .uewasm-src/UEWASM-main/runtime/web/uew_files.js
-// include: .uewasm-src/UEWASM-main/runtime/web/uew_save.js
+// end include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_files.js
+// include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_save.js
 // The save folder lives in IndexedDB so progress and settings survive reloads.
 ((() => {
   if (typeof ENVIRONMENT_IS_PTHREAD != "undefined" && ENVIRONMENT_IS_PTHREAD) return;
@@ -587,8 +604,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   });
 }))();
 
-// end include: .uewasm-src/UEWASM-main/runtime/web/uew_save.js
-// include: .uewasm-src/UEWASM-main/runtime/web/uew_wisp.js
+// end include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_save.js
+// include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_wisp.js
 // Real network connections through a WISP server (github.com/MercuryWorkshop/wisp-protocol): TCP and UDP streams
 // multiplexed over one WebSocket. With a WISP server configured (--wisp / --wisp-url at build time, ?wisp=URL in the page
 // address, ?wisp=0 to turn it off) every host name and address the game uses that no offline backend takes goes out
@@ -719,8 +736,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   };
 }))();
 
-// end include: .uewasm-src/UEWASM-main/runtime/web/uew_wisp.js
-// include: .uewasm-src/UEWASM-main/runtime/web/uew_debug.js
+// end include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_wisp.js
+// include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_debug.js
 // Debug panel: \ or Insert shows it. Live numbers, switches that apply on reload, and tools that save a log, dump the
 // green threads or capture a frame to a file.
 ((() => {
@@ -884,7 +901,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
     lastT = now;
     const g = window.Module && Module.uewg, V = window.Module && Module.uewVpx;
     const gpu = (lines.find(l => l.includes("[webgpu] GPU:")) || "").replace(/.*GPU: /, "").replace(/;.*/, "") || "?";
-    const heap = typeof HEAPU8 !== "undefined" ? (HEAPU8.length / 1048576).toFixed(0) + " MB" : "?";
+    const heap = typeof (growMemViews(), HEAPU8) !== "undefined" ? ((growMemViews(), 
+    HEAPU8).length / 1048576).toFixed(0) + " MB" : "?";
     panel.querySelector("#uewdbg-live").textContent = `FPS ${fps.toFixed(0)}   frames ${n}\nGPU ${gpu}${g && g.lost ? `\nGPU DEVICE LOST (${g.lost.reason}): reload the page` : ""}\nshaders compiling ${g ? g.pendingPipes || 0 : 0}   draws skipped ${g && g.skip ? g.skip.nopipe : 0}\n` + `speed ${window.uewSpeed || 1}x\n` + `video ${V ? `hardware, ${V.s.size} open stream(s)` : q.get("swvideo") === "1" ? "software (switch)" : "software"}\nwasm memory ${heap}`;
     panel.querySelector("#uewdbg-hitch").textContent = lines.filter(l => l.includes("[hitch]") || l.includes("[watchdog]")).slice(-6).join("\n") || "none";
   };
@@ -913,7 +931,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
   }, true);
 }))();
 
-// end include: .uewasm-src/UEWASM-main/runtime/web/uew_debug.js
+// end include: C:\Users\Liggy\UEWASM Builds\CrabChampions\.uewasm-src\UEWASM\runtime\web\uew_debug.js
 var programArgs = [];
 
 var thisProgram = "./this.program";
@@ -929,7 +947,9 @@ var _scriptName = globalThis.document?.currentScript?.src;
 if (typeof __filename !== "undefined") {
   // Node
   _scriptName = __filename;
-} else /*no-op*/ {}
+} else if (ENVIRONMENT_IS_WORKER) {
+  _scriptName = self.location.href;
+}
 
 // `/` should be present at the end if `scriptDirectory` is not empty
 var scriptDirectory = "";
@@ -982,8 +1002,19 @@ if (ENVIRONMENT_IS_WEB || ENVIRONMENT_IS_WORKER) {
   try {
     scriptDirectory = new URL(".", _scriptName).href;
   } catch {}
-  {
+  // Differentiate the Web Worker from the Node Worker case, as reading must
+  // be done differently.
+  if (!ENVIRONMENT_IS_NODE) {
     // include: web_or_worker_shell_read.js
+    if (ENVIRONMENT_IS_WORKER) {
+      readBinary = url => {
+        var xhr = new XMLHttpRequest;
+        xhr.open("GET", url, false);
+        xhr.responseType = "arraybuffer";
+        xhr.send(null);
+        return new Uint8Array(/** @type{!ArrayBuffer} */ (xhr.response));
+      };
+    }
     readAsync = async url => {
       var response = await fetch(url, {
         credentials: "same-origin"
@@ -996,9 +1027,26 @@ if (ENVIRONMENT_IS_WEB || ENVIRONMENT_IS_WORKER) {
   }
 } else {}
 
-var out = console.log.bind(console);
+// Set up the out() and err() hooks, which are how we can print to stdout or
+// stderr, respectively.
+// Normally just binding console.log/console.error here works fine, but
+// under node (with workers) we see missing/out-of-order messages so route
+// directly to stdout and stderr.
+// See https://github.com/emscripten-core/emscripten/issues/14804
+var defaultPrint = console.log.bind(console);
 
-var err = console.error.bind(console);
+var defaultPrintErr = console.error.bind(console);
+
+if (ENVIRONMENT_IS_NODE) {
+  var utils = require("node:util");
+  var stringify = a => typeof a === "object" ? utils.inspect(a) : a;
+  defaultPrint = (...args) => fs.writeSync(1, args.map(stringify).join(" ") + "\n");
+  defaultPrintErr = (...args) => fs.writeSync(2, args.map(stringify).join(" ") + "\n");
+}
+
+var out = defaultPrint;
+
+var err = defaultPrintErr;
 
 // end include: shell.js
 // include: preamble.js
@@ -1053,6 +1101,45 @@ class EmscriptenEH {}
 // end include: runtime_exceptions.js
 // include: runtime_debug.js
 // end include: runtime_debug.js
+// Support for growable heap + pthreads, where the buffer may change, so JS views
+// must be updated.
+function growMemViews() {
+  // `updateMemoryViews` updates all the views simultaneously, so it's enough to check any of them.
+  if (wasmMemory.buffer != HEAP8.buffer) {
+    updateMemoryViews();
+  }
+}
+
+if (ENVIRONMENT_IS_NODE && (ENVIRONMENT_IS_PTHREAD)) {
+  // Create as web-worker-like an environment as we can.
+  globalThis.self = globalThis;
+  var parentPort = worker_threads.parentPort;
+  // Deno and Bun already have `postMessage` defined on the global scope and
+  // deliver messages to `globalThis.onmessage`, so we must not duplicate that
+  // behavior here if `postMessage` is already present.
+  if (!globalThis.postMessage) {
+    parentPort.on("message", msg => globalThis.onmessage?.({
+      data: msg
+    }));
+    globalThis.postMessage = msg => parentPort.postMessage(msg);
+  }
+  // Node.js Workers do not pass postMessage()s and uncaught exception events to the parent
+  // thread necessarily in the same order where they were generated in sequential program order.
+  // See https://github.com/nodejs/node/issues/59617
+  // To remedy this, capture all uncaughtExceptions in the Worker, and sequentialize those over
+  // to the same postMessage pipe that other messages use.
+  process.on("uncaughtException", err => {
+    postMessage({
+      cmd: CMD_UNCAUGHT_EXN,
+      error: err
+    });
+    // Also shut down the Worker to match the same semantics as if this uncaughtException
+    // handler was not registered.
+    // (n.b. this will not shut down the whole Node.js app process, but just the Worker)
+    process.exit(1);
+  });
+}
+
 // Memory management
 var runtimeInitialized = false;
 
@@ -1067,7 +1154,7 @@ function getMemoryBuffer() {
 function updateMemoryViews() {
   // If we already have a heap that is resizeable/growable buffer we don't
   // need to do anything in updateMemoryViews.
-  if (HEAP8?.buffer?.resizable) return;
+  if (HEAP8?.buffer?.growable) return;
   var b = getMemoryBuffer();
   HEAP8 = new Int8Array(b);
   HEAP16 = new Int16Array(b);
@@ -1080,6 +1167,30 @@ function updateMemoryViews() {
   HEAP64 = new BigInt64Array(b);
 }
 
+// In non-standalone/normal mode, we create the memory here.
+// include: runtime_init_memory.js
+// Create the wasm memory. (Note: this only applies if IMPORTED_MEMORY is defined)
+function initMemory() {
+  if ((ENVIRONMENT_IS_PTHREAD)) {
+    return;
+  }
+  {
+    var INITIAL_MEMORY = 67108864;
+    /** @suppress {checkTypes} */ wasmMemory = new WebAssembly.Memory({
+      "initial": INITIAL_MEMORY / 65536,
+      // In theory we should not need to emit the maximum if we want "unlimited"
+      // or 4GB of memory, but VMs error on that atm, see
+      // https://github.com/emscripten-core/emscripten/issues/14130
+      // And in the pthreads case we definitely need to emit a maximum. So
+      // always emit one.
+      "maximum": 49152,
+      "shared": true
+    });
+  }
+  updateMemoryViews();
+}
+
+// end include: runtime_init_memory.js
 // include: memoryprofiler.js
 // end include: memoryprofiler.js
 // end include: runtime_common.js
@@ -1095,6 +1206,7 @@ function preRun() {
 
 function initRuntime() {
   runtimeInitialized = true;
+  if (ENVIRONMENT_IS_PTHREAD) return;
   // Begin ATINITS hooks
   if (!Module["noFSInit"] && !FS.initialized) FS.init();
   TTY.init();
@@ -1112,6 +1224,7 @@ function exitRuntime() {
   IDBFS.quit();
   TTY.shutdown();
   // End ATEXITS hooks
+  PThread.terminateRuntime();
   runtimeExited = true;
 }
 
@@ -1204,10 +1317,16 @@ async function instantiateAsync(binary, binaryFile, imports) {
 }
 
 function getWasmImports() {
+  assignWasmImports();
   // instrumenting imports is used in asyncify in two ways: to add assertions
   // that check for proper import use, and for JSPI we use them to set up
   // the Promise API on the import side.
-  Asyncify.instrumentWasmImports(wasmImports);
+  // In pthreads builds getWasmImports is called more than once but we only
+  // and the instrument the imports once.
+  if (!wasmImports.__instrumented) {
+    wasmImports.__instrumented = true;
+    Asyncify.instrumentWasmImports(wasmImports);
+  }
   // prepare imports
   var imports = {
     "env": wasmImports,
@@ -1226,8 +1345,8 @@ async function createWasm() {
     wasmExports = instance.exports;
     wasmExports = Asyncify.instrumentWasmExports(wasmExports);
     wasmExports = applySignatureConversions(wasmExports);
+    registerTLSInit(wasmExports["_emscripten_tls_init"]);
     assignWasmExports(wasmExports);
-    updateMemoryViews();
     return wasmExports;
   }
   var info = getWasmImports();
@@ -1246,6 +1365,12 @@ async function createWasm() {
       });
     });
   }
+  if ((ENVIRONMENT_IS_PTHREAD)) {
+    // Instantiate from the module that was received via postMessage from
+    // the main thread. We can just use sync instantiation in the worker.
+    var instance = new WebAssembly.Instance(wasmModule, getWasmImports());
+    return receiveInstance(instance);
+  }
   wasmBinaryFile ??= findWasmBinary();
   var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
   wasmModule = result.module;
@@ -1254,6 +1379,18 @@ async function createWasm() {
 
 // end include: preamble.js
 // Begin JS library code
+const CMD_CALL_HANDLER = 9;
+
+const CMD_CHECK_MAILBOX = 4;
+
+const CMD_LOAD = 1;
+
+const CMD_LOADED = 3;
+
+const CMD_RUN = 2;
+
+const CMD_UNCAUGHT_EXN = 8;
+
 class ExitStatus {
   name="ExitStatus";
   constructor(status) {
@@ -1264,6 +1401,12 @@ class ExitStatus {
 
 /** @type {!Int8Array} */ var HEAP8;
 
+const CMD_CLEANUP_THREAD = 6;
+
+const CMD_SPAWN_THREAD = 5;
+
+/** @type {!Int32Array} */ var HEAP32;
+
 var callRuntimeCallbacks = callbacks => {
   while (callbacks.length > 0) {
     // Pass the module as the first argument.
@@ -1271,21 +1414,611 @@ var callRuntimeCallbacks = callbacks => {
   }
 };
 
-var onPostRuns = [];
-
-var addOnPostRun = cb => onPostRuns.push(cb);
-
 var onPreRuns = [];
 
 var addOnPreRun = cb => onPreRuns.push(cb);
 
+var dependenciesPromise = null;
+
+var dependenciesPromiseResolve = null;
+
+var resolveRunDependencies = async () => dependenciesPromise;
+
+var runDependencies = 0;
+
+var removeRunDependency = id => {
+  runDependencies--;
+  Module["monitorRunDependencies"]?.(runDependencies);
+  if (!runDependencies) {
+    dependenciesPromiseResolve();
+  }
+};
+
+var addRunDependency = id => {
+  if (!runDependencies) {
+    dependenciesPromise = new Promise(resolve => dependenciesPromiseResolve = resolve);
+  }
+  runDependencies++;
+  Module["monitorRunDependencies"]?.(runDependencies);
+};
+
+var handleException = e => {
+  // Certain exception types we do not treat as errors since they are used for
+  // internal control flow.
+  // 1. ExitStatus, which is thrown by exit()
+  // 2. "unwind", which is thrown by emscripten_unwind_to_js_event_loop() and others
+  //    that wish to return to JS event loop.
+  if (e instanceof ExitStatus || e == "unwind") {
+    return EXITSTATUS;
+  }
+  quit_(1, e);
+};
+
+var runtimeKeepaliveCounter = 0;
+
+var keepRuntimeAlive = () => noExitRuntime || runtimeKeepaliveCounter > 0;
+
+/** not-@type {!BigInt64Array} */ var HEAP64;
+
+/** @type {!Float64Array} */ var HEAPF64;
+
+var stackAlloc = sz => __emscripten_stack_alloc(sz);
+
+var serializeProxiedArgs = callArgs => {
+  var bufSize = 8 * callArgs.length * 2;
+  var args = stackAlloc(bufSize);
+  var b = ((args) >>> 3);
+  for (var arg of callArgs) {
+    if (typeof arg === "bigint") {
+      // The prefix is non-zero to indicate a bigint.
+      (growMemViews(), HEAP64)[b++ >>> 0] = 1n;
+      (growMemViews(), HEAP64)[b++ >>> 0] = arg;
+    } else {
+      // The prefix is zero to indicate a JS Number.
+      (growMemViews(), HEAP64)[b++ >>> 0] = 0n;
+      (growMemViews(), HEAPF64)[b++ >>> 0] = arg;
+    }
+  }
+  return [ args, bufSize ];
+};
+
+var stackRestore = val => __emscripten_stack_restore(val);
+
+var stackSave = () => _emscripten_stack_get_current();
+
+var withStackSave = f => {
+  var stack = stackSave();
+  var ret = f();
+  stackRestore(stack);
+  return ret;
+};
+
+/** @type{function(number, (number|boolean), ...number)} */ var proxyToMainThread = (funcIndex, emAsmAddr, proxyMode, ...callArgs) => withStackSave(() => {
+  var [bufPtr, bufSize] = serializeProxiedArgs(callArgs);
+  return __emscripten_run_js_on_main_thread(funcIndex, emAsmAddr, bufSize, bufPtr, proxyMode);
+});
+
+function exitOnMainThread(returnCode) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(0, 0, 0, returnCode);
+  _exit(returnCode);
+}
+
+function _proc_exit(code) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(1, 0, 1, code);
+  EXITSTATUS = code;
+  if (!keepRuntimeAlive()) {
+    PThread.terminateAllThreads();
+    Module["onExit"]?.(code);
+    ABORT = true;
+  }
+  quit_(code, new ExitStatus(code));
+}
+
+/** @param {boolean|number=} implicit */ var exitJS = (status, implicit) => {
+  EXITSTATUS = status;
+  if (ENVIRONMENT_IS_PTHREAD) {
+    // implicit exit can never happen on a pthread
+    // When running in a pthread we propagate the exit back to the main thread
+    // where it can decide if the whole process should be shut down or not.
+    // The pthread may have decided not to exit its own runtime, for example
+    // because it runs a main loop, but that doesn't affect the main thread.
+    exitOnMainThread(status);
+    throw "unwind";
+  }
+  if (!keepRuntimeAlive()) {
+    exitRuntime();
+  }
+  _proc_exit(status);
+};
+
+var maybeExit = () => {
+  if (runtimeExited) {
+    return;
+  }
+  if (!keepRuntimeAlive()) {
+    try {
+      if (ENVIRONMENT_IS_PTHREAD) {
+        // exit the current thread, but only if there is one active.
+        // TODO(https://github.com/emscripten-core/emscripten/issues/25076):
+        // Unify this check with the runtimeExited check above
+        if (_pthread_self()) __emscripten_thread_exit(EXITSTATUS);
+        return;
+      }
+      _exit(EXITSTATUS);
+    } catch (e) {
+      handleException(e);
+    }
+  }
+};
+
+var callUserCallback = (func, ...args) => {
+  if (runtimeExited || ABORT) {
+    return;
+  }
+  try {
+    return func(...args);
+  } catch (e) {
+    handleException(e);
+  } finally {
+    maybeExit();
+  }
+};
+
+var waitAsyncPolyfilled = false;
+
+function __emscripten_thread_mailbox_await(pthread_ptr) {
+  pthread_ptr >>>= 0;
+  if (!waitAsyncPolyfilled) {
+    // Wait on the pthread's initial self-pointer field because it is easy and
+    // safe to access from sending threads that need to notify the waiting
+    // thread.
+    // Note: Under wasm64 only the low 32-bit of the pthread_ptr are
+    // read/compared here, but we don't actually care about the exact values
+    // here as long as they match.
+    var wait = Atomics.waitAsync((growMemViews(), HEAP32), ((pthread_ptr) >>> 2), pthread_ptr);
+    wait.value.then(checkMailbox);
+    var waitingAsync = pthread_ptr + 144;
+    Atomics.store((growMemViews(), HEAP32), ((waitingAsync) >>> 2), 1);
+  }
+}
+
+var checkMailbox = () => {
+  // checkMailbox can be called after the pthread has shut down. See
+  // Pthread.terminateRuntime().
+  // In this case we return silently without re-registering using waitAsync.
+  // Perhaps there is a more universal way we can detect runtime has exited.
+  // TODO(https://github.com/emscripten-core/emscripten/issues/25076)
+  var pthread_ptr = _pthread_self();
+  if (!pthread_ptr) return;
+  callUserCallback(() => {
+    // If we are using Atomics.waitAsync as our notification mechanism, wait
+    // for a notification before processing the mailbox to avoid missing any
+    // work that could otherwise arrive after we've finished processing the
+    // mailbox and before we're ready for the next notification.
+    __emscripten_thread_mailbox_await(pthread_ptr);
+    __emscripten_check_mailbox();
+  });
+};
+
+var cleanupThread = pthread_ptr => {
+  var worker = PThread.pthreads[pthread_ptr];
+  PThread.returnWorkerToPool(worker);
+};
+
+const EAGAIN = 6;
+
+var spawnThread = threadParams => {
+  var worker = PThread.getNewWorker();
+  if (!worker) {
+    // No available workers in the PThread pool.
+    return EAGAIN;
+  }
+  // Add to pthreads map
+  PThread.pthreads[threadParams.pthread_ptr] = worker;
+  worker.pthread_ptr = threadParams.pthread_ptr;
+  var msg = {
+    cmd: CMD_RUN,
+    start_routine: threadParams.startRoutine,
+    arg: threadParams.arg,
+    pthread_ptr: threadParams.pthread_ptr
+  };
+  // Ask the worker to start executing its pthread entry point function.
+  worker.postMessage(msg, threadParams.transferList);
+  return 0;
+};
+
+var terminateWorker = worker => {
+  worker.terminate();
+  // terminate() can be asynchronous, so in theory the worker can continue
+  // to run for some amount of time after termination.  However from our POV
+  // the worker is now dead and we don't want to hear from it again, so we stub
+  // out its message handler here.  This avoids having to check in each of
+  // the onmessage handlers if the message was coming from a valid worker.
+  worker.onmessage = e => {};
+};
+
+var wasmMemory;
+
+var PThread = {
+  unusedWorkers: [],
+  tlsInitFunctions: [],
+  pthreads: {},
+  init() {
+    if ((!(ENVIRONMENT_IS_PTHREAD))) {
+      PThread.initMainThread();
+    }
+  },
+  initMainThread() {
+    var pthreadPoolSize = Math.min(4, (globalThis.navigator && navigator.hardwareConcurrency) || 4);
+    // Start loading up the Worker pool, if requested.
+    while (pthreadPoolSize--) {
+      PThread.allocateUnusedWorker();
+    }
+    // MINIMAL_RUNTIME takes care of calling loadWasmModuleToAllWorkers
+    // in postamble_minimal.js
+    addOnPreRun(async () => {
+      var pthreadPoolReady = PThread.loadWasmModuleToAllWorkers();
+      addRunDependency("loading-workers");
+      await pthreadPoolReady;
+      removeRunDependency("loading-workers");
+    });
+  },
+  terminateAllThreads: () => {
+    // Attempt to kill all workers.  Sadly (at least on the web) there is no
+    // way to terminate a worker synchronously, or to be notified when a
+    // worker is actually terminated.  This means there is some risk that
+    // pthreads will continue to be executing after `worker.terminate` has
+    // returned.  For this reason, we don't call `returnWorkerToPool` here or
+    // free the underlying pthread data structures.
+    for (var worker of Object.values(PThread.pthreads)) {
+      terminateWorker(worker);
+    }
+    for (var worker of PThread.unusedWorkers) {
+      terminateWorker(worker);
+    }
+    PThread.unusedWorkers = [];
+    PThread.pthreads = {};
+  },
+  clearMailboxAwait: pthread_ptr => {
+    if (!waitAsyncPolyfilled) {
+      Atomics.notify((growMemViews(), HEAP32), ((pthread_ptr) >>> 2));
+    }
+  },
+  terminateRuntime: () => {
+    PThread.terminateAllThreads();
+    var pthread_ptr = _pthread_self();
+    ___set_thread_state(0, 0, 0, 1);
+    PThread.clearMailboxAwait(pthread_ptr);
+  },
+  returnWorkerToPool: worker => {
+    // We don't want to run main thread queued calls here, since we are doing
+    // some operations that leave the worker queue in an invalid state until
+    // we are completely done (it would be bad if free() ends up calling a
+    // queued pthread_create which looks at the global data structures we are
+    // modifying). To achieve that, defer the free() until the very end, when
+    // we are all done.
+    var pthread_ptr = worker.pthread_ptr;
+    delete PThread.pthreads[pthread_ptr];
+    // Note: worker is intentionally not terminated so the pool can
+    // dynamically grow.
+    PThread.unusedWorkers.push(worker);
+    // Not a running Worker anymore
+    // Detach the worker from the pthread object, and return it to the
+    // worker pool as an unused worker.
+    worker.pthread_ptr = 0;
+    // Clear any pending waitAsync waiter armed on this thread's struct
+    // BEFORE freeing the memory so that memory recycled by malloc in another
+    // thread will not have a window where a stale async waiter is still active.
+    PThread.clearMailboxAwait(pthread_ptr);
+    // Finally, free the underlying (and now-unused) pthread structure in
+    // linear memory.
+    __emscripten_thread_free_data(pthread_ptr);
+  },
+  threadInitTLS() {
+    // Call thread init functions (these are the _emscripten_tls_init for each
+    // module loaded.
+    PThread.tlsInitFunctions.forEach(f => f());
+  },
+  loadWasmModuleToWorker: worker => new Promise(onFinishedLoading => {
+    worker.onmessage = ({data: d}) => {
+      var cmd = d.cmd;
+      // If this message is intended to a recipient that is not the main
+      // thread, forward it to the target thread. This is currently only
+      // used by `CMD_CHECK_MAILBOX`.
+      if (d.targetThread && d.targetThread != _pthread_self()) {
+        var targetWorker = PThread.pthreads[d.targetThread];
+        targetWorker?.postMessage(d);
+        return;
+      }
+      if (d === "setimmediate" || d === "_si") {
+        // Worker wants to postMessage() to itself to implement setImmediate()
+        // emulation.
+        worker.postMessage(d);
+        return;
+      }
+      switch (cmd) {
+       case CMD_CHECK_MAILBOX:
+        checkMailbox();
+        break;
+
+       case CMD_SPAWN_THREAD:
+        spawnThread(d);
+        break;
+
+       case CMD_CLEANUP_THREAD:
+        // cleanupThread needs to be run via callUserCallback since it calls
+        // back into user code to free thread data. Without this it's possible
+        // the unwind or ExitStatus exception could escape here.
+        callUserCallback(() => cleanupThread(d.thread));
+        break;
+
+       case CMD_LOADED:
+        if (ENVIRONMENT_IS_NODE && !worker.strongref) {
+          // Once worker is loaded & idle, mark it as weakly referenced,
+          // so that mere existence of a Worker in the pool does not prevent
+          // Node.js from exiting the app.
+          worker.unref();
+        }
+        onFinishedLoading(worker);
+        break;
+
+       case CMD_UNCAUGHT_EXN:
+        // Message handler for Node.js specific out-of-order behavior:
+        // https://github.com/nodejs/node/issues/59617
+        // A pthread sent an uncaught exception event. Re-raise it on the main thread.
+        worker.onerror(d.error);
+        break;
+
+       case CMD_CALL_HANDLER:
+        Module[d.handler](...d.args);
+        break;
+
+       default:
+        // The received message looks like something that should be handled by this message
+        // handler, (since there is a e.data.cmd field present), but is not one of the
+        // recognized commands:
+        if (cmd) err(`worker sent an unknown command ${cmd}`);
+      }
+    };
+    worker.onerror = e => {
+      var message = "worker sent an error!";
+      err(`${message} ${e.filename}:${e.lineno}: ${e.message}`);
+      throw e;
+    };
+    if (ENVIRONMENT_IS_NODE) {
+      worker.on("message", data => worker.onmessage({
+        data
+      }));
+      worker.on("error", e => worker.onerror(e));
+    }
+    // When running on a pthread, none of the incoming parameters on the module
+    // object are present. Proxy known handlers back to the main thread if specified.
+    var handlers = [];
+    var knownHandlers = [ "onExit", "onAbort", "print", "printErr" ];
+    for (var handler of knownHandlers) {
+      if (Module.propertyIsEnumerable(handler)) {
+        handlers.push(handler);
+      }
+    }
+    // Ask the new worker to load up the Emscripten-compiled page. This is a heavy operation.
+    worker.postMessage({
+      cmd: CMD_LOAD,
+      handlers,
+      wasmMemory,
+      wasmModule
+    });
+  }),
+  async loadWasmModuleToAllWorkers() {
+    // Instantiation is synchronous in pthreads.
+    if (ENVIRONMENT_IS_PTHREAD) {
+      return;
+    }
+    let pthreadPoolReady = Promise.all(PThread.unusedWorkers.map(PThread.loadWasmModuleToWorker));
+    return pthreadPoolReady;
+  },
+  allocateUnusedWorker() {
+    var worker;
+    var pthreadMainJs = _scriptName;
+    worker = new Worker(pthreadMainJs, {
+      // This is the way that we signal to the node worker that it is hosting
+      // a pthread.
+      "workerData": "em-pthread",
+      // This is the way that we signal to the Web Worker that it is hosting
+      // a pthread.
+      "name": "em-pthread"
+    });
+    PThread.unusedWorkers.push(worker);
+    return worker;
+  },
+  getNewWorker() {
+    if (PThread.unusedWorkers.length == 0) {
+      // PTHREAD_POOL_SIZE_STRICT should show a warning and, if set to level `2`, return from the function.
+      var newWorker = PThread.allocateUnusedWorker();
+      PThread.loadWasmModuleToWorker(newWorker);
+    }
+    return PThread.unusedWorkers.pop();
+  }
+};
+
+var onPostRuns = [];
+
+var addOnPostRun = cb => onPostRuns.push(cb);
+
+/** @type {!Uint32Array} */ var HEAPU32;
+
+function establishStackSpace(pthread_ptr) {
+  var stackHigh = (growMemViews(), HEAPU32)[(((pthread_ptr) + (48)) >>> 2) >>> 0];
+  var stackSize = (growMemViews(), HEAPU32)[(((pthread_ptr) + (52)) >>> 2) >>> 0];
+  var stackLow = stackHigh - stackSize;
+  // Set stack limits used by `emscripten/stack.h` function.  These limits are
+  // cached in wasm-side globals to make checks as fast as possible.
+  _emscripten_stack_set_limits(stackHigh, stackLow);
+  // Call inside wasm module to set up the stack frame for this pthread in wasm module scope
+  stackRestore(stackHigh);
+}
+
+var runtimeKeepalivePop = () => {
+  runtimeKeepaliveCounter -= 1;
+};
+
+var runtimeKeepalivePush = () => {
+  runtimeKeepaliveCounter += 1;
+};
+
+var Asyncify = {
+  instrumentWasmImports(imports) {
+    var importPattern = /^(invoke_.*|__asyncjs__.*)$/;
+    for (let [x, original] of Object.entries(imports)) {
+      if (typeof original === "function") {
+        let isAsyncifyImport = original.isAsync || importPattern.test(x);
+        // Wrap async imports with a suspending WebAssembly function.
+        if (isAsyncifyImport) {
+          imports[x] = original = new WebAssembly.Suspending(original);
+        }
+      }
+    }
+  },
+  instrumentWasmExports(exports) {
+    var exportPattern = /^(uew_ctx_start|main|__main_argc_argv)$/;
+    Asyncify.asyncExports = new Set;
+    var ret = {};
+    for (let [x, original] of Object.entries(exports)) {
+      if (typeof original === "function") {
+        // Wrap all exports with a promising WebAssembly function.
+        let isAsyncifyExport = exportPattern.test(x);
+        if (isAsyncifyExport) {
+          Asyncify.asyncExports.add(original);
+          original = Asyncify.makeAsyncFunction(original);
+        }
+        ret[x] = original;
+      } else {
+        ret[x] = original;
+      }
+    }
+    return ret;
+  },
+  asyncExports: null,
+  isAsyncExport(func) {
+    return Asyncify.asyncExports?.has(func);
+  },
+  handleAsync: async startAsync => {
+    runtimeKeepalivePush();
+    try {
+      return await startAsync();
+    } finally {
+      runtimeKeepalivePop();
+    }
+  },
+  handleSleep: startAsync => Asyncify.handleAsync(() => new Promise(startAsync)),
+  makeAsyncFunction(original) {
+    return WebAssembly.promising(original);
+  }
+};
+
+var wasmTableMirror = [];
+
+var getWasmTableEntry = funcPtr => {
+  var func = wasmTableMirror[funcPtr];
+  if (!func) {
+    /** @suppress {checkTypes} */ wasmTableMirror[funcPtr] = func = wasmTable.get(funcPtr);
+    if (Asyncify.isAsyncExport(func)) {
+      wasmTableMirror[funcPtr] = func = Asyncify.makeAsyncFunction(func);
+    }
+  }
+  return func;
+};
+
+var invokeEntryPoint = async (ptr, arg) => {
+  // An old thread on this worker may have been canceled without returning the
+  // `runtimeKeepaliveCounter` to zero. Reset it now so the new thread won't
+  // be affected.
+  runtimeKeepaliveCounter = 0;
+  // Same for noExitRuntime.  The default for pthreads should always be false
+  // otherwise pthreads would never complete and attempts to pthread_join to
+  // them would block forever.
+  // pthreads can still choose to set `noExitRuntime` explicitly, or
+  // call emscripten_unwind_to_js_event_loop to extend their lifetime beyond
+  // their main function.  See comment in src/runtime_pthread.js for more.
+  noExitRuntime = 0;
+  // pthread entry points are always of signature 'void *ThreadMain(void *arg)'
+  // Native codebases sometimes spawn threads with other thread entry point
+  // signatures, such as void ThreadMain(void *arg), void *ThreadMain(), or
+  // void ThreadMain().  That is not acceptable per C/C++ specification, but
+  // x86 compiler ABI extensions enable that to work. If you find the
+  // following line to crash, either change the signature to "proper" void
+  // *ThreadMain(void *arg) form, or try linking with the Emscripten linker
+  // flag -sEMULATE_FUNCTION_POINTER_CASTS to add in emulation for this x86
+  // ABI extension.
+  var result = Asyncify.makeAsyncFunction(getWasmTableEntry(ptr))(arg);
+  function finish(result) {
+    // In MINIMAL_RUNTIME the noExitRuntime concept does not apply to
+    // pthreads. To exit a pthread with live runtime, use the function
+    // emscripten_unwind_to_js_event_loop() in the pthread body.
+    if (keepRuntimeAlive()) {
+      EXITSTATUS = result;
+      return;
+    }
+    __emscripten_thread_exit(result);
+  }
+  result = await result;
+  finish(result);
+};
+
 var noExitRuntime = false;
+
+var registerTLSInit = tlsInitFunc => PThread.tlsInitFunctions.push(tlsInitFunc);
+
+function pthreadCreateProxied(pthread_ptr, attr, startRoutine, arg) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(2, 0, 1, pthread_ptr, attr, startRoutine, arg);
+  return ___pthread_create_js(pthread_ptr, attr, startRoutine, arg);
+}
+
+var _emscripten_has_threading_support = () => !!globalThis.SharedArrayBuffer;
+
+function ___pthread_create_js(pthread_ptr, attr, startRoutine, arg) {
+  pthread_ptr >>>= 0;
+  attr >>>= 0;
+  startRoutine >>>= 0;
+  arg >>>= 0;
+  if (!_emscripten_has_threading_support()) {
+    return EAGAIN;
+  }
+  // List of JS objects that will transfer ownership to the Worker hosting the thread
+  var transferList = [];
+  var error = 0;
+  // Synchronously proxy the thread creation to main thread if possible. If we
+  // need to transfer ownership of objects, then proxy asynchronously via
+  // postMessage.
+  if (ENVIRONMENT_IS_PTHREAD && (!transferList.length || error)) {
+    return pthreadCreateProxied(pthread_ptr, attr, startRoutine, arg);
+  }
+  // If on the main thread, and accessing Canvas/OffscreenCanvas failed, abort
+  // with the detected error.
+  if (error) return error;
+  var threadParams = {
+    startRoutine,
+    pthread_ptr,
+    arg,
+    transferList
+  };
+  if (ENVIRONMENT_IS_PTHREAD) {
+    // The prepopulated pool of web workers that can host pthreads is stored
+    // in the main JS thread. Therefore if a pthread is attempting to spawn a
+    // new thread, the thread creation must be deferred to the main JS thread.
+    threadParams.cmd = CMD_SPAWN_THREAD;
+    postMessage(threadParams, transferList);
+    // When we defer thread creation this way, we have no way to detect thread
+    // creation synchronously today, so we have to assume success and return 0.
+    return 0;
+  }
+  // We are the main thread, so we have the pthread warmup pool in this
+  // thread and can fire off JS thread creation directly ourselves.
+  return spawnThread(threadParams);
+}
 
 const EINVAL = 28;
 
 const EACCES = 2;
-
-const EAGAIN = 6;
 
 const EBADF = 8;
 
@@ -1453,30 +2186,6 @@ var PATH_FS = {
     outputParts = outputParts.concat(toParts.slice(samePartsLength));
     return outputParts.join("/");
   }
-};
-
-var dependenciesPromise = null;
-
-var dependenciesPromiseResolve = null;
-
-var resolveRunDependencies = async () => dependenciesPromise;
-
-var runDependencies = 0;
-
-var removeRunDependency = id => {
-  runDependencies--;
-  Module["monitorRunDependencies"]?.(runDependencies);
-  if (!runDependencies) {
-    dependenciesPromiseResolve();
-  }
-};
-
-var addRunDependency = id => {
-  if (!runDependencies) {
-    dependenciesPromise = new Promise(resolve => dependenciesPromiseResolve = resolve);
-  }
-  runDependencies++;
-  Module["monitorRunDependencies"]?.(runDependencies);
 };
 
 var asyncLoad = async url => {
@@ -1878,7 +2587,7 @@ var MEMFS = {
       // memory can grow, we can't hold on to references of the
       // memory buffer, as they may get invalidated. That means we
       // need to copy its contents.
-      if (buffer.buffer === HEAP8.buffer) {
+      if (buffer.buffer === (growMemViews(), HEAP8).buffer) {
         canOwn = false;
       }
       if (!length) return 0;
@@ -1921,7 +2630,7 @@ var MEMFS = {
       var allocated;
       var contents = stream.node.contents;
       // Only make a new copy when MAP_PRIVATE is specified.
-      if (!(flags & MAP_PRIVATE) && contents.buffer === HEAP8.buffer) {
+      if (!(flags & MAP_PRIVATE) && contents.buffer === (growMemViews(), HEAP8).buffer) {
         // We can't emulate MAP_SHARED when the file is not backed by the
         // buffer we're mapping to (e.g. the HEAP buffer).
         allocated = false;
@@ -1941,7 +2650,7 @@ var MEMFS = {
               contents = contents.slice(position, position + length);
             }
           }
-          HEAP8.set(contents, ptr >>> 0);
+          (growMemViews(), HEAP8).set(contents, ptr >>> 0);
         }
       }
       return {
@@ -2461,7 +3170,7 @@ var UTF8Decoder = globalThis.TextDecoder && new TextDecoder;
   var endPtr = findStringEnd(heapOrArray, idx, maxBytesToRead, ignoreNul);
   // When using conditional TextDecoder, skip it for short strings as the overhead of the native call is not worth it.
   if (endPtr - idx > 16 && heapOrArray.buffer && UTF8Decoder) {
-    return UTF8Decoder.decode(heapOrArray.subarray(idx, endPtr));
+    return UTF8Decoder.decode(heapOrArray.buffer instanceof ArrayBuffer ? heapOrArray.subarray(idx, endPtr) : heapOrArray.slice(idx, endPtr));
   }
   var str = "";
   while (idx < endPtr) {
@@ -2621,7 +3330,8 @@ var TTY = {
   }
 };
 
-var initRandomFill = () => view => (crypto.getRandomValues(view), 0);
+var initRandomFill = () => view => (view.set(crypto.getRandomValues(new Uint8Array(view.byteLength))), 
+0);
 
 var randomFill = view => (randomFill = initRandomFill())(view);
 
@@ -4292,7 +5002,7 @@ var FS = {
       if (!ptr) {
         throw new FS.ErrnoError(ENOMEM);
       }
-      writeChunks(stream, HEAP8, ptr, length, position);
+      writeChunks(stream, (growMemViews(), HEAP8), ptr, length, position);
       return {
         ptr,
         allocated: true
@@ -4333,12 +5043,6 @@ const O_NONBLOCK = 2048;
 
 const AT_FDCWD = -100;
 
-/** @type {!Int32Array} */ var HEAP32;
-
-/** not-@type {!BigInt64Array} */ var HEAP64;
-
-/** @type {!Uint32Array} */ var HEAPU32;
-
 /** @type {!Uint8Array} */ var HEAPU8;
 
 var UTF8ToString_cache = {};
@@ -4359,14 +5063,14 @@ var UTF8ToString_cache = {};
   ptr >>>= 0;
   // Only cache full string reads (when maxBytesToRead is omitted).
   // We use `== null` here since its shorter than `=== undefined`
-  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 3618924;
+  var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 4004108;
   if (useCache) {
     var rtn = UTF8ToString_cache[ptr];
     if (rtn != null) {
       return rtn;
     }
   }
-  var rtn = ptr ? UTF8ArrayToString(HEAPU8, ptr, maxBytesToRead, ignoreNul) : "";
+  var rtn = ptr ? UTF8ArrayToString((growMemViews(), HEAPU8), ptr, maxBytesToRead, ignoreNul) : "";
   if (useCache) {
     UTF8ToString_cache[ptr] = rtn;
   }
@@ -4396,39 +5100,39 @@ var SYSCALLS = {
     return dir + "/" + path;
   },
   writeStat(buf, stat) {
-    HEAPU32[((buf) >>> 2) >>> 0] = stat.dev;
-    HEAPU32[(((buf) + (4)) >>> 2) >>> 0] = stat.mode;
-    HEAPU32[(((buf) + (8)) >>> 2) >>> 0] = stat.nlink;
-    HEAPU32[(((buf) + (12)) >>> 2) >>> 0] = stat.uid;
-    HEAPU32[(((buf) + (16)) >>> 2) >>> 0] = stat.gid;
-    HEAPU32[(((buf) + (20)) >>> 2) >>> 0] = stat.rdev;
-    HEAP64[(((buf) + (24)) >>> 3) >>> 0] = BigInt(stat.size);
-    HEAP32[(((buf) + (32)) >>> 2) >>> 0] = 4096;
-    HEAP32[(((buf) + (36)) >>> 2) >>> 0] = stat.blocks;
+    (growMemViews(), HEAPU32)[((buf) >>> 2) >>> 0] = stat.dev;
+    (growMemViews(), HEAPU32)[(((buf) + (4)) >>> 2) >>> 0] = stat.mode;
+    (growMemViews(), HEAPU32)[(((buf) + (8)) >>> 2) >>> 0] = stat.nlink;
+    (growMemViews(), HEAPU32)[(((buf) + (12)) >>> 2) >>> 0] = stat.uid;
+    (growMemViews(), HEAPU32)[(((buf) + (16)) >>> 2) >>> 0] = stat.gid;
+    (growMemViews(), HEAPU32)[(((buf) + (20)) >>> 2) >>> 0] = stat.rdev;
+    (growMemViews(), HEAP64)[(((buf) + (24)) >>> 3) >>> 0] = BigInt(stat.size);
+    (growMemViews(), HEAP32)[(((buf) + (32)) >>> 2) >>> 0] = 4096;
+    (growMemViews(), HEAP32)[(((buf) + (36)) >>> 2) >>> 0] = stat.blocks;
     var atime = stat.atime.getTime();
     var mtime = stat.mtime.getTime();
     var ctime = stat.ctime.getTime();
-    HEAP64[(((buf) + (40)) >>> 3) >>> 0] = BigInt(Math.floor(atime / 1e3));
-    HEAPU32[(((buf) + (48)) >>> 2) >>> 0] = (atime % 1e3) * 1e3 * 1e3;
-    HEAP64[(((buf) + (56)) >>> 3) >>> 0] = BigInt(Math.floor(mtime / 1e3));
-    HEAPU32[(((buf) + (64)) >>> 2) >>> 0] = (mtime % 1e3) * 1e3 * 1e3;
-    HEAP64[(((buf) + (72)) >>> 3) >>> 0] = BigInt(Math.floor(ctime / 1e3));
-    HEAPU32[(((buf) + (80)) >>> 2) >>> 0] = (ctime % 1e3) * 1e3 * 1e3;
-    HEAP64[(((buf) + (88)) >>> 3) >>> 0] = BigInt(stat.ino);
+    (growMemViews(), HEAP64)[(((buf) + (40)) >>> 3) >>> 0] = BigInt(Math.floor(atime / 1e3));
+    (growMemViews(), HEAPU32)[(((buf) + (48)) >>> 2) >>> 0] = (atime % 1e3) * 1e3 * 1e3;
+    (growMemViews(), HEAP64)[(((buf) + (56)) >>> 3) >>> 0] = BigInt(Math.floor(mtime / 1e3));
+    (growMemViews(), HEAPU32)[(((buf) + (64)) >>> 2) >>> 0] = (mtime % 1e3) * 1e3 * 1e3;
+    (growMemViews(), HEAP64)[(((buf) + (72)) >>> 3) >>> 0] = BigInt(Math.floor(ctime / 1e3));
+    (growMemViews(), HEAPU32)[(((buf) + (80)) >>> 2) >>> 0] = (ctime % 1e3) * 1e3 * 1e3;
+    (growMemViews(), HEAP64)[(((buf) + (88)) >>> 3) >>> 0] = BigInt(stat.ino);
     return 0;
   },
   writeStatFs(buf, stats) {
-    HEAPU32[(((buf) + (4)) >>> 2) >>> 0] = stats.bsize;
-    HEAPU32[(((buf) + (60)) >>> 2) >>> 0] = stats.bsize;
-    HEAP64[(((buf) + (8)) >>> 3) >>> 0] = BigInt(stats.blocks);
-    HEAP64[(((buf) + (16)) >>> 3) >>> 0] = BigInt(stats.bfree);
-    HEAP64[(((buf) + (24)) >>> 3) >>> 0] = BigInt(stats.bavail);
-    HEAP64[(((buf) + (32)) >>> 3) >>> 0] = BigInt(stats.files);
-    HEAP64[(((buf) + (40)) >>> 3) >>> 0] = BigInt(stats.ffree);
-    HEAPU32[(((buf) + (48)) >>> 2) >>> 0] = stats.fsid;
-    HEAPU32[(((buf) + (64)) >>> 2) >>> 0] = stats.flags;
+    (growMemViews(), HEAPU32)[(((buf) + (4)) >>> 2) >>> 0] = stats.bsize;
+    (growMemViews(), HEAPU32)[(((buf) + (60)) >>> 2) >>> 0] = stats.bsize;
+    (growMemViews(), HEAP64)[(((buf) + (8)) >>> 3) >>> 0] = BigInt(stats.blocks);
+    (growMemViews(), HEAP64)[(((buf) + (16)) >>> 3) >>> 0] = BigInt(stats.bfree);
+    (growMemViews(), HEAP64)[(((buf) + (24)) >>> 3) >>> 0] = BigInt(stats.bavail);
+    (growMemViews(), HEAP64)[(((buf) + (32)) >>> 3) >>> 0] = BigInt(stats.files);
+    (growMemViews(), HEAP64)[(((buf) + (40)) >>> 3) >>> 0] = BigInt(stats.ffree);
+    (growMemViews(), HEAPU32)[(((buf) + (48)) >>> 2) >>> 0] = stats.fsid;
+    (growMemViews(), HEAPU32)[(((buf) + (64)) >>> 2) >>> 0] = stats.flags;
     // ST_NOSUID
-    HEAPU32[(((buf) + (56)) >>> 2) >>> 0] = stats.namelen;
+    (growMemViews(), HEAPU32)[(((buf) + (56)) >>> 2) >>> 0] = stats.namelen;
   },
   doMsync(addr, stream, len, flags, offset) {
     if (!FS.isFile(stream.node.mode)) {
@@ -4438,7 +5142,7 @@ var SYSCALLS = {
       // MAP_PRIVATE calls need not to be synced back to underlying fs
       return 0;
     }
-    var buffer = HEAPU8.subarray(addr >>> 0, addr + len >>> 0);
+    var buffer = (growMemViews(), HEAPU8).subarray(addr >>> 0, addr + len >>> 0);
     FS.msync(stream, buffer, offset, len, flags);
   },
   getStreamFromFD(fd) {
@@ -4454,12 +5158,13 @@ var SYSCALLS = {
 
 var syscallGetVarargI = () => {
   // the `+` prepended here is necessary to convince the JSCompiler that varargs is indeed a number.
-  var ret = HEAP32[((+SYSCALLS.varargs) >>> 2) >>> 0];
+  var ret = (growMemViews(), HEAP32)[((+SYSCALLS.varargs) >>> 2) >>> 0];
   SYSCALLS.varargs += 4;
   return ret;
 };
 
 function ___syscall_fcntl64(fd, cmd, varargs) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(3, 0, 1, fd, cmd, varargs);
   varargs >>>= 0;
   SYSCALLS.varargs = varargs;
   try {
@@ -4500,7 +5205,7 @@ function ___syscall_fcntl64(fd, cmd, varargs) {
         var arg = syscallGetVarargP();
         var offset = 0;
         // We're always unlocked.
-        HEAP16[(((arg) + (offset)) >>> 1) >>> 0] = F_UNLCK;
+        (growMemViews(), HEAP16)[(((arg) + (offset)) >>> 1) >>> 0] = F_UNLCK;
         return 0;
       }
 
@@ -4520,6 +5225,7 @@ function ___syscall_fcntl64(fd, cmd, varargs) {
 }
 
 function ___syscall_fstat64(fd, buf) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(4, 0, 1, fd, buf);
   buf >>>= 0;
   try {
     return SYSCALLS.writeStat(buf, FS.fstat(fd));
@@ -4536,6 +5242,7 @@ const INT53_MIN = -9007199254740992;
 var bigintToI53Checked = num => (num < INT53_MIN || num > INT53_MAX) ? NaN : Number(num);
 
 function ___syscall_ftruncate64(fd, length) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(5, 0, 1, fd, length);
   length = bigintToI53Checked(length);
   try {
     if (isNaN(length)) return -EFBIG;
@@ -4555,9 +5262,11 @@ const DT_LNK = 10;
 
 const DT_REG = 8;
 
-var stringToUTF8 = (str, outPtr, maxBytesToWrite) => stringToUTF8Array(str, HEAPU8, outPtr, maxBytesToWrite);
+var stringToUTF8 = (str, outPtr, maxBytesToWrite) => stringToUTF8Array(str, (growMemViews(), 
+HEAPU8), outPtr, maxBytesToWrite);
 
 function ___syscall_getdents64(fd, dirp, count) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(6, 0, 1, fd, dirp, count);
   dirp >>>= 0;
   count >>>= 0;
   try {
@@ -4599,10 +5308,10 @@ function ___syscall_getdents64(fd, dirp, count) {
         FS.isLink(child.mode) ? DT_LNK : // symbolic link.
         DT_REG;
       }
-      HEAP64[((dirp + pos) >>> 3) >>> 0] = BigInt(id);
-      HEAP64[(((dirp + pos) + (8)) >>> 3) >>> 0] = BigInt((idx + 1) * struct_size);
-      HEAP16[(((dirp + pos) + (16)) >>> 1) >>> 0] = 280;
-      HEAP8[(dirp + pos) + (18) >>> 0] = type;
+      (growMemViews(), HEAP64)[((dirp + pos) >>> 3) >>> 0] = BigInt(id);
+      (growMemViews(), HEAP64)[(((dirp + pos) + (8)) >>> 3) >>> 0] = BigInt((idx + 1) * struct_size);
+      (growMemViews(), HEAP16)[(((dirp + pos) + (16)) >>> 1) >>> 0] = 280;
+      (growMemViews(), HEAP8)[(dirp + pos) + (18) >>> 0] = type;
       stringToUTF8(name, dirp + pos + 19, NAME_MAX + 1);
       pos += struct_size;
     }
@@ -4647,6 +5356,7 @@ const TIOCSPGRP = 21520;
 const TIOCSWINSZ = 21524;
 
 function ___syscall_ioctl(fd, op, varargs) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(7, 0, 1, fd, op, varargs);
   varargs >>>= 0;
   SYSCALLS.varargs = varargs;
   try {
@@ -4664,12 +5374,12 @@ function ___syscall_ioctl(fd, op, varargs) {
         if (stream.tty.ops.ioctl_tcgets) {
           var termios = stream.tty.ops.ioctl_tcgets(stream);
           var argp = syscallGetVarargP();
-          HEAP32[((argp) >>> 2) >>> 0] = termios.c_iflag || 0;
-          HEAP32[(((argp) + (4)) >>> 2) >>> 0] = termios.c_oflag || 0;
-          HEAP32[(((argp) + (8)) >>> 2) >>> 0] = termios.c_cflag || 0;
-          HEAP32[(((argp) + (12)) >>> 2) >>> 0] = termios.c_lflag || 0;
+          (growMemViews(), HEAP32)[((argp) >>> 2) >>> 0] = termios.c_iflag || 0;
+          (growMemViews(), HEAP32)[(((argp) + (4)) >>> 2) >>> 0] = termios.c_oflag || 0;
+          (growMemViews(), HEAP32)[(((argp) + (8)) >>> 2) >>> 0] = termios.c_cflag || 0;
+          (growMemViews(), HEAP32)[(((argp) + (12)) >>> 2) >>> 0] = termios.c_lflag || 0;
           for (var i = 0; i < NCCS; i++) {
-            HEAP8[(argp + i) + (17) >>> 0] = termios.c_cc[i] || 0;
+            (growMemViews(), HEAP8)[(argp + i) + (17) >>> 0] = termios.c_cc[i] || 0;
           }
           return 0;
         }
@@ -4691,13 +5401,13 @@ function ___syscall_ioctl(fd, op, varargs) {
         if (!stream.tty) return -ENOTTY;
         if (stream.tty.ops.ioctl_tcsets) {
           var argp = syscallGetVarargP();
-          var c_iflag = HEAP32[((argp) >>> 2) >>> 0];
-          var c_oflag = HEAP32[(((argp) + (4)) >>> 2) >>> 0];
-          var c_cflag = HEAP32[(((argp) + (8)) >>> 2) >>> 0];
-          var c_lflag = HEAP32[(((argp) + (12)) >>> 2) >>> 0];
+          var c_iflag = (growMemViews(), HEAP32)[((argp) >>> 2) >>> 0];
+          var c_oflag = (growMemViews(), HEAP32)[(((argp) + (4)) >>> 2) >>> 0];
+          var c_cflag = (growMemViews(), HEAP32)[(((argp) + (8)) >>> 2) >>> 0];
+          var c_lflag = (growMemViews(), HEAP32)[(((argp) + (12)) >>> 2) >>> 0];
           var c_cc = [];
           for (var i = 0; i < NCCS; i++) {
-            c_cc.push(HEAP8[(argp + i) + (17) >>> 0]);
+            c_cc.push((growMemViews(), HEAP8)[(argp + i) + (17) >>> 0]);
           }
           return stream.tty.ops.ioctl_tcsets(stream.tty, op, {
             c_iflag,
@@ -4714,7 +5424,7 @@ function ___syscall_ioctl(fd, op, varargs) {
       {
         if (!stream.tty) return -ENOTTY;
         var argp = syscallGetVarargP();
-        HEAP32[((argp) >>> 2) >>> 0] = 0;
+        (growMemViews(), HEAP32)[((argp) >>> 2) >>> 0] = 0;
         return 0;
       }
 
@@ -4739,8 +5449,8 @@ function ___syscall_ioctl(fd, op, varargs) {
         if (stream.tty.ops.ioctl_tiocgwinsz) {
           var winsize = stream.tty.ops.ioctl_tiocgwinsz(stream.tty);
           var argp = syscallGetVarargP();
-          HEAP16[((argp) >>> 1) >>> 0] = winsize[0];
-          HEAP16[(((argp) + (2)) >>> 1) >>> 0] = winsize[1];
+          (growMemViews(), HEAP16)[((argp) >>> 1) >>> 0] = winsize[0];
+          (growMemViews(), HEAP16)[(((argp) + (2)) >>> 1) >>> 0] = winsize[1];
         }
         return 0;
       }
@@ -4770,6 +5480,7 @@ function ___syscall_ioctl(fd, op, varargs) {
 }
 
 function ___syscall_lstat64(path, buf) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(8, 0, 1, path, buf);
   path >>>= 0;
   buf >>>= 0;
   try {
@@ -4782,6 +5493,7 @@ function ___syscall_lstat64(path, buf) {
 }
 
 function ___syscall_mkdirat(dirfd, path, mode) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(9, 0, 1, dirfd, path, mode);
   path >>>= 0;
   try {
     path = SYSCALLS.getStr(path);
@@ -4802,6 +5514,7 @@ const AT_NO_AUTOMOUNT = 2048;
 const AT_SYMLINK_NOFOLLOW = 256;
 
 function ___syscall_newfstatat(dirfd, path, buf, flags) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(10, 0, 1, dirfd, path, buf, flags);
   path >>>= 0;
   buf >>>= 0;
   try {
@@ -4818,6 +5531,7 @@ function ___syscall_newfstatat(dirfd, path, buf, flags) {
 }
 
 function ___syscall_openat(dirfd, path, flags, varargs) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(11, 0, 1, dirfd, path, flags, varargs);
   path >>>= 0;
   varargs >>>= 0;
   SYSCALLS.varargs = varargs;
@@ -4836,6 +5550,7 @@ function ___syscall_openat(dirfd, path, flags, varargs) {
 }
 
 function ___syscall_renameat(olddirfd, oldpath, newdirfd, newpath) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(12, 0, 1, olddirfd, oldpath, newdirfd, newpath);
   oldpath >>>= 0;
   newpath >>>= 0;
   try {
@@ -4852,6 +5567,7 @@ function ___syscall_renameat(olddirfd, oldpath, newdirfd, newpath) {
 }
 
 function ___syscall_rmdir(path) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(13, 0, 1, path);
   path >>>= 0;
   try {
     path = SYSCALLS.getStr(path);
@@ -4864,6 +5580,7 @@ function ___syscall_rmdir(path) {
 }
 
 function ___syscall_stat64(path, buf) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(14, 0, 1, path, buf);
   path >>>= 0;
   buf >>>= 0;
   try {
@@ -4878,6 +5595,7 @@ function ___syscall_stat64(path, buf) {
 const AT_REMOVEDIR = 512;
 
 function ___syscall_unlinkat(dirfd, path, flags) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(15, 0, 1, dirfd, path, flags);
   path >>>= 0;
   try {
     path = SYSCALLS.getStr(path);
@@ -4896,6 +5614,114 @@ function ___syscall_unlinkat(dirfd, path, flags) {
   }
 }
 
+function __emscripten_init_main_thread_js(tb) {
+  tb >>>= 0;
+  var can_block = !ENVIRONMENT_IS_WEB;
+  // Feature detect whether the main thread can block.
+  try {
+    Atomics.wait((growMemViews(), HEAP32), 0, 0, 0);
+    can_block = true;
+  } catch (e) {}
+  // Pass the thread address to the native code where they are stored in wasm
+  // globals which act as a form of TLS. Global constructors trying
+  // to access this value will read the wrong value, but that is UB anyway.
+  __emscripten_thread_init(tb, /*is_main=*/ !ENVIRONMENT_IS_WORKER, /*is_runtime=*/ 1, can_block, /*default_stacksize=*/ 16777216, /*start_profiling=*/ false);
+  PThread.threadInitTLS();
+}
+
+function __emscripten_notify_mailbox_postmessage(targetThread, currThreadId) {
+  targetThread >>>= 0;
+  currThreadId >>>= 0;
+  if (targetThread == currThreadId) {
+    setTimeout(checkMailbox);
+  } else if (ENVIRONMENT_IS_PTHREAD) {
+    postMessage({
+      targetThread,
+      cmd: CMD_CHECK_MAILBOX
+    });
+  } else {
+    var worker = PThread.pthreads[targetThread];
+    if (!worker) {
+      return;
+    }
+    worker.postMessage({
+      cmd: CMD_CHECK_MAILBOX
+    });
+  }
+}
+
+var proxiedJSCallArgs = [];
+
+function __emscripten_receive_on_main_thread_js(funcIndex, emAsmAddr, callingThread, bufSize, args, ctx, ctxArgs) {
+  emAsmAddr >>>= 0;
+  callingThread >>>= 0;
+  args >>>= 0;
+  ctx >>>= 0;
+  ctxArgs >>>= 0;
+  // Sometimes we need to backproxy events to the calling thread (e.g.
+  // HTML5 DOM events handlers such as
+  // emscripten_set_mousemove_callback()), so keep track in a globally
+  // accessible variable about the thread that initiated the proxying.
+  proxiedJSCallArgs.length = 0;
+  var b = ((args) >>> 3);
+  var end = ((args + bufSize) >>> 3);
+  while (b < end) {
+    var arg;
+    if ((growMemViews(), HEAP64)[b++ >>> 0]) {
+      // It's a BigInt.
+      arg = (growMemViews(), HEAP64)[b++ >>> 0];
+    } else {
+      // It's a Number.
+      arg = (growMemViews(), HEAPF64)[b++ >>> 0];
+    }
+    proxiedJSCallArgs.push(arg);
+  }
+  // Proxied JS library funcs use funcIndex and EM_ASM functions use emAsmAddr
+  var func = proxiedFunctionTable[funcIndex];
+  PThread.currentProxiedOperationCallerThread = callingThread;
+  var rtn = func(...proxiedJSCallArgs);
+  PThread.currentProxiedOperationCallerThread = 0;
+  var coerceRtn = rtn => rtn;
+  if (ctx) {
+    // A PROXY_SYNC_ASYNC / PROXY_PROMISE function may complete synchronously
+    // with a plain value, so we cannot just do `rtn.then(..)` here.
+    Promise.resolve(rtn).then(resolvedRtn => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, coerceRtn(resolvedRtn), true), () => __emscripten_run_js_on_main_thread_done(ctx, ctxArgs, 0, false));
+    return;
+  }
+  rtn = coerceRtn(rtn);
+  return rtn;
+}
+
+function __emscripten_thread_cleanup(thread) {
+  thread >>>= 0;
+  // Called when a thread needs to be cleaned up so it can be reused.
+  // A thread is considered reusable when it either returns from its
+  // entry point, calls pthread_exit, or acts upon a cancellation.
+  // Detached threads are responsible for calling this themselves,
+  // otherwise pthread_join is responsible for calling this.
+  if (!ENVIRONMENT_IS_PTHREAD) cleanupThread(thread); else postMessage({
+    cmd: CMD_CLEANUP_THREAD,
+    thread
+  });
+}
+
+function __emscripten_thread_set_strongref(thread) {
+  thread >>>= 0;
+  // Called when a thread needs to be strongly referenced.
+  // Currently only used for:
+  // - keeping the "main" thread alive in PROXY_TO_PTHREAD mode;
+  // - crashed threads that need to propagate the uncaught exception
+  //   back to the main thread.
+  if (ENVIRONMENT_IS_NODE) {
+    var worker = PThread.pthreads[thread];
+    worker.ref();
+    // Also, record that we called strongref, in case this function is called
+    // bafore the 'loaded' callback from the thread (where we would normally
+    // `unref` it.
+    worker.strongref = 1;
+  }
+}
+
 function __gmtime_js(time, tmPtr) {
   time = bigintToI53Checked(time);
   tmPtr >>>= 0;
@@ -4903,31 +5729,34 @@ function __gmtime_js(time, tmPtr) {
   if (isNaN(date.getTime())) {
     return 1;
   }
-  HEAP32[((tmPtr) >>> 2) >>> 0] = date.getUTCSeconds();
-  HEAP32[(((tmPtr) + (4)) >>> 2) >>> 0] = date.getUTCMinutes();
-  HEAP32[(((tmPtr) + (8)) >>> 2) >>> 0] = date.getUTCHours();
-  HEAP32[(((tmPtr) + (12)) >>> 2) >>> 0] = date.getUTCDate();
-  HEAP32[(((tmPtr) + (16)) >>> 2) >>> 0] = date.getUTCMonth();
-  HEAP32[(((tmPtr) + (20)) >>> 2) >>> 0] = date.getUTCFullYear() - 1900;
-  HEAP32[(((tmPtr) + (24)) >>> 2) >>> 0] = date.getUTCDay();
+  (growMemViews(), HEAP32)[((tmPtr) >>> 2) >>> 0] = date.getUTCSeconds();
+  (growMemViews(), HEAP32)[(((tmPtr) + (4)) >>> 2) >>> 0] = date.getUTCMinutes();
+  (growMemViews(), HEAP32)[(((tmPtr) + (8)) >>> 2) >>> 0] = date.getUTCHours();
+  (growMemViews(), HEAP32)[(((tmPtr) + (12)) >>> 2) >>> 0] = date.getUTCDate();
+  (growMemViews(), HEAP32)[(((tmPtr) + (16)) >>> 2) >>> 0] = date.getUTCMonth();
+  (growMemViews(), HEAP32)[(((tmPtr) + (20)) >>> 2) >>> 0] = date.getUTCFullYear() - 1900;
+  (growMemViews(), HEAP32)[(((tmPtr) + (24)) >>> 2) >>> 0] = date.getUTCDay();
   var start = Date.UTC(date.getUTCFullYear(), 0, 1, 0, 0, 0, 0);
   var yday = ((date.getTime() - start) / (1e3 * 60 * 60 * 24)) | 0;
-  HEAP32[(((tmPtr) + (28)) >>> 2) >>> 0] = yday;
+  (growMemViews(), HEAP32)[(((tmPtr) + (28)) >>> 2) >>> 0] = yday;
   return 0;
 }
 
 function __timegm_js(tmPtr) {
   tmPtr >>>= 0;
   var ret = ((() => {
-    var time = Date.UTC(HEAP32[(((tmPtr) + (20)) >>> 2) >>> 0] + 1900, HEAP32[(((tmPtr) + (16)) >>> 2) >>> 0], HEAP32[(((tmPtr) + (12)) >>> 2) >>> 0], HEAP32[(((tmPtr) + (8)) >>> 2) >>> 0], HEAP32[(((tmPtr) + (4)) >>> 2) >>> 0], HEAP32[((tmPtr) >>> 2) >>> 0], 0);
+    var time = Date.UTC((growMemViews(), HEAP32)[(((tmPtr) + (20)) >>> 2) >>> 0] + 1900, (growMemViews(), 
+    HEAP32)[(((tmPtr) + (16)) >>> 2) >>> 0], (growMemViews(), HEAP32)[(((tmPtr) + (12)) >>> 2) >>> 0], (growMemViews(), 
+    HEAP32)[(((tmPtr) + (8)) >>> 2) >>> 0], (growMemViews(), HEAP32)[(((tmPtr) + (4)) >>> 2) >>> 0], (growMemViews(), 
+    HEAP32)[((tmPtr) >>> 2) >>> 0], 0);
     var date = new Date(time);
     if (isNaN(date.getTime())) {
       return -1;
     }
-    HEAP32[(((tmPtr) + (24)) >>> 2) >>> 0] = date.getUTCDay();
+    (growMemViews(), HEAP32)[(((tmPtr) + (24)) >>> 2) >>> 0] = date.getUTCDay();
     var start = Date.UTC(date.getUTCFullYear(), 0, 1, 0, 0, 0, 0);
     var yday = ((date.getTime() - start) / (1e3 * 60 * 60 * 24)) | 0;
-    HEAP32[(((tmPtr) + (28)) >>> 2) >>> 0] = yday;
+    (growMemViews(), HEAP32)[(((tmPtr) + (28)) >>> 2) >>> 0] = yday;
     return date.getTime() / 1e3;
   }))();
   return BigInt(ret);
@@ -4958,8 +5787,8 @@ function __tzset_js(timezone, daylight, std_name, dst_name) {
   // Coordinated Universal Time (UTC) and local standard time."), the same
   // as returned by stdTimezoneOffset.
   // See http://pubs.opengroup.org/onlinepubs/009695399/functions/tzset.html
-  HEAPU32[((timezone) >>> 2) >>> 0] = stdTimezoneOffset * 60;
-  HEAP32[((daylight) >>> 2) >>> 0] = Number(winterOffset != summerOffset);
+  (growMemViews(), HEAPU32)[((timezone) >>> 2) >>> 0] = stdTimezoneOffset * 60;
+  (growMemViews(), HEAP32)[((daylight) >>> 2) >>> 0] = Number(winterOffset != summerOffset);
   var extractZone = timezoneOffset => {
     // Why inverse sign?
     // Read here https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date/getTimezoneOffset
@@ -4991,7 +5820,9 @@ const nowIsMonotonic = 1;
 
 var _emscripten_date_now = () => Date.now();
 
-var _emscripten_get_now = () => performance.now();
+var timeOrigin = performance.timeOrigin;
+
+var _emscripten_get_now = () => timeOrigin + performance.now();
 
 function _clock_time_get(clk_id, ignored_precision, ptime) {
   ignored_precision = bigintToI53Checked(ignored_precision);
@@ -5010,8 +5841,26 @@ function _clock_time_get(clk_id, ignored_precision, ptime) {
   }
   // "now" is in ms, and wasi times are in ns.
   var nsec = Math.round(now * 1e6);
-  HEAP64[((ptime) >>> 3) >>> 0] = BigInt(nsec);
+  (growMemViews(), HEAP64)[((ptime) >>> 3) >>> 0] = BigInt(nsec);
   return 0;
+}
+
+var _emscripten_check_blocking_allowed = () => {};
+
+var _emscripten_exit_with_live_runtime = () => {
+  runtimeKeepalivePush();
+  throw "unwind";
+};
+
+var __emscripten_runtime_keepalive_clear = () => {
+  noExitRuntime = false;
+  runtimeKeepaliveCounter = 0;
+};
+
+function _emscripten_force_exit(status) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(16, 0, 1, status);
+  __emscripten_runtime_keepalive_clear();
+  _exit(status);
 }
 
 const EM_LOG_C_STACK = 8;
@@ -5092,10 +5941,6 @@ function _emscripten_get_callstack(flags, str, maxbytes) {
   return bytesWrittenExcludingNull + 1;
 }
 
-const EMSCRIPTEN_RESULT_SUCCESS = 0;
-
-const EMSCRIPTEN_RESULT_UNKNOWN_TARGET = -4;
-
 const EMSCRIPTEN_EVENT_TARGET_WINDOW = 2;
 
 var maybeCStringToJsString = cString => cString > EMSCRIPTEN_EVENT_TARGET_WINDOW ? UTF8ToString(cString) : cString;
@@ -5108,16 +5953,39 @@ var findEventTarget = target => {
   return domElement;
 };
 
+const EMSCRIPTEN_RESULT_SUCCESS = 0;
+
+const EMSCRIPTEN_RESULT_UNKNOWN_TARGET = -4;
+
+var getCanvasSizeCallingThread = (target, width, height) => {
+  var canvas = findCanvasEventTarget(target);
+  if (!canvas) return EMSCRIPTEN_RESULT_UNKNOWN_TARGET;
+  if (!canvas.controlTransferredOffscreen) {
+    (growMemViews(), HEAP32)[((width) >>> 2) >>> 0] = canvas.width;
+    (growMemViews(), HEAP32)[((height) >>> 2) >>> 0] = canvas.height;
+  } else {
+    return EMSCRIPTEN_RESULT_UNKNOWN_TARGET;
+  }
+  return EMSCRIPTEN_RESULT_SUCCESS;
+};
+
+function getCanvasSizeMainThread(target, width, height) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(17, 0, 1, target, width, height);
+  return getCanvasSizeCallingThread(target, width, height);
+}
+
 function _emscripten_get_canvas_element_size(target, width, height) {
   target >>>= 0;
   width >>>= 0;
   height >>>= 0;
   var canvas = findCanvasEventTarget(target);
-  if (!canvas) return EMSCRIPTEN_RESULT_UNKNOWN_TARGET;
-  HEAP32[((width) >>> 2) >>> 0] = canvas.width;
-  HEAP32[((height) >>> 2) >>> 0] = canvas.height;
-  return EMSCRIPTEN_RESULT_SUCCESS;
+  if (canvas) {
+    return getCanvasSizeCallingThread(target, width, height);
+  }
+  return getCanvasSizeMainThread(target, width, height);
 }
+
+var _emscripten_num_logical_cores = () => ENVIRONMENT_IS_NODE ? require("node:os").cpus().length : navigator["hardwareConcurrency"];
 
 var alignMemory = (size, alignment) => Math.ceil(size / alignment) * alignment;
 
@@ -5125,7 +5993,7 @@ var getHeapMax = () => // Stay one Wasm page short of 4GB: while e.g. Chrome is 
 // full 4GB Wasm memories, the size will wrap back to 0 bytes in Wasm side
 // for any code that deals with heap sizes, which would require special
 // casing all heap size related code to treat 0 specially.
-4294901760;
+3221225472;
 
 var growMemory = size => {
   var oldHeapSize = wasmMemory.buffer.byteLength;
@@ -5141,9 +6009,12 @@ var growMemory = size => {
 
 function _emscripten_resize_heap(requestedSize) {
   requestedSize >>>= 0;
-  var oldSize = HEAPU8.length;
+  var oldSize = (growMemViews(), HEAPU8).length;
   // With multithreaded builds, races can happen (another thread might increase the size
   // in between), so return a failure, and let the caller retry.
+  if (requestedSize <= oldSize) {
+    return false;
+  }
   // Memory resize rules:
   // 1.  Always increase heap size to at least the requested size, rounded up
   //     to next page multiple.
@@ -5220,7 +6091,7 @@ var GL = {
   textures: [],
   shaders: [],
   vaos: [],
-  contexts: [],
+  contexts: {},
   offscreenCanvases: {},
   queries: [],
   samplers: [],
@@ -5252,14 +6123,14 @@ var GL = {
       } else {
         GL.recordError(GL_INVALID_OPERATION);
       }
-      HEAP32[(((buffers) + (i * 4)) >>> 2) >>> 0] = id;
+      (growMemViews(), HEAP32)[(((buffers) + (i * 4)) >>> 2) >>> 0] = id;
     }
   },
   getSource: (shader, count, string, length) => {
     var source = "";
     for (var i = 0; i < count; ++i) {
-      var len = length ? HEAPU32[(((length) + (i * 4)) >>> 2) >>> 0] : undefined;
-      source += UTF8ToString(HEAPU32[(((string) + (i * 4)) >>> 2) >>> 0], len);
+      var len = length ? (growMemViews(), HEAPU32)[(((length) + (i * 4)) >>> 2) >>> 0] : undefined;
+      source += UTF8ToString((growMemViews(), HEAPU32)[(((string) + (i * 4)) >>> 2) >>> 0], len);
     }
     return source;
   },
@@ -5287,8 +6158,11 @@ var GL = {
     return handle;
   },
   registerContext: (ctx, webGLContextAttributes) => {
-    // without pthreads a context is just an integer ID
-    var handle = GL.getNewId(GL.contexts);
+    // with pthreads a context is a location in memory with some synchronized
+    // data between threads
+    var handle = _malloc(8);
+    (growMemViews(), HEAPU32)[(((handle) + (4)) >>> 2) >>> 0] = _pthread_self();
+    // the thread pointer of the thread that owns the control of the context
     var context = {
       handle,
       attributes: webGLContextAttributes,
@@ -5326,6 +6200,7 @@ var GL = {
     if (GL.contexts[contextHandle]?.GLctx.canvas) {
       GL.contexts[contextHandle].GLctx.canvas.GLctxObject = undefined;
     }
+    _free(GL.contexts[contextHandle].handle);
     GL.contexts[contextHandle] = null;
   },
   initExtensions: context => {
@@ -5374,24 +6249,24 @@ function __emscripten_webgl_do_create_context(target, attributes) {
   target >>>= 0;
   attributes >>>= 0;
   var attr32 = ((attributes) >>> 2);
-  var powerPreference = HEAP32[attr32 + (8 >> 2) >>> 0];
+  var powerPreference = (growMemViews(), HEAP32)[attr32 + (8 >> 2) >>> 0];
   var contextAttributes = {
-    "alpha": !!HEAP8[attributes + 0 >>> 0],
-    "depth": !!HEAP8[attributes + 1 >>> 0],
-    "stencil": !!HEAP8[attributes + 2 >>> 0],
-    "antialias": !!HEAP8[attributes + 3 >>> 0],
-    "premultipliedAlpha": !!HEAP8[attributes + 4 >>> 0],
-    "preserveDrawingBuffer": !!HEAP8[attributes + 5 >>> 0],
+    "alpha": !!(growMemViews(), HEAP8)[attributes + 0 >>> 0],
+    "depth": !!(growMemViews(), HEAP8)[attributes + 1 >>> 0],
+    "stencil": !!(growMemViews(), HEAP8)[attributes + 2 >>> 0],
+    "antialias": !!(growMemViews(), HEAP8)[attributes + 3 >>> 0],
+    "premultipliedAlpha": !!(growMemViews(), HEAP8)[attributes + 4 >>> 0],
+    "preserveDrawingBuffer": !!(growMemViews(), HEAP8)[attributes + 5 >>> 0],
     "powerPreference": webglPowerPreferences[powerPreference],
-    "failIfMajorPerformanceCaveat": !!HEAP8[attributes + 12 >>> 0],
-    "desynchronized": !!HEAP8[attributes + 33 >>> 0],
+    "failIfMajorPerformanceCaveat": !!(growMemViews(), HEAP8)[attributes + 12 >>> 0],
+    "desynchronized": !!(growMemViews(), HEAP8)[attributes + 33 >>> 0],
     // The following are not predefined WebGL context attributes in the WebGL specification, so the property names can be minified by Closure.
-    majorVersion: HEAP32[attr32 + (16 >> 2) >>> 0],
-    minorVersion: HEAP32[attr32 + (20 >> 2) >>> 0],
-    enableExtensionsByDefault: HEAP8[attributes + 24 >>> 0],
-    explicitSwapControl: HEAP8[attributes + 25 >>> 0],
-    proxyContextToMainThread: HEAP32[attr32 + (28 >> 2) >>> 0],
-    renderViaOffscreenBackBuffer: HEAP8[attributes + 32 >>> 0]
+    majorVersion: (growMemViews(), HEAP32)[attr32 + (16 >> 2) >>> 0],
+    minorVersion: (growMemViews(), HEAP32)[attr32 + (20 >> 2) >>> 0],
+    enableExtensionsByDefault: (growMemViews(), HEAP8)[attributes + 24 >>> 0],
+    explicitSwapControl: (growMemViews(), HEAP8)[attributes + 25 >>> 0],
+    proxyContextToMainThread: (growMemViews(), HEAP32)[attr32 + (28 >> 2) >>> 0],
+    renderViaOffscreenBackBuffer: (growMemViews(), HEAP8)[attributes + 32 >>> 0]
   };
   var canvas = findCanvasEventTarget(target);
   if (!canvas) {
@@ -5465,13 +6340,14 @@ var getEnvStrings = () => {
 };
 
 function _environ_get(__environ, environ_buf) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(18, 0, 1, __environ, environ_buf);
   __environ >>>= 0;
   environ_buf >>>= 0;
   var bufSize = 0;
   var envp = 0;
   for (var string of getEnvStrings()) {
     var ptr = environ_buf + bufSize;
-    HEAPU32[(((__environ) + (envp)) >>> 2) >>> 0] = ptr;
+    (growMemViews(), HEAPU32)[(((__environ) + (envp)) >>> 2) >>> 0] = ptr;
     bufSize += stringToUTF8(string, ptr, Infinity) + 1;
     envp += 4;
   }
@@ -5479,40 +6355,149 @@ function _environ_get(__environ, environ_buf) {
 }
 
 function _environ_sizes_get(penviron_count, penviron_buf_size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(19, 0, 1, penviron_count, penviron_buf_size);
   penviron_count >>>= 0;
   penviron_buf_size >>>= 0;
   var strings = getEnvStrings();
-  HEAPU32[((penviron_count) >>> 2) >>> 0] = strings.length;
+  (growMemViews(), HEAPU32)[((penviron_count) >>> 2) >>> 0] = strings.length;
   var bufSize = 0;
   for (var string of strings) {
     bufSize += lengthBytesUTF8(string) + 1;
   }
-  HEAPU32[((penviron_buf_size) >>> 2) >>> 0] = bufSize;
+  (growMemViews(), HEAPU32)[((penviron_buf_size) >>> 2) >>> 0] = bufSize;
   return 0;
 }
 
-var runtimeKeepaliveCounter = 0;
-
-var keepRuntimeAlive = () => noExitRuntime || runtimeKeepaliveCounter > 0;
-
-var _proc_exit = code => {
-  EXITSTATUS = code;
-  if (!keepRuntimeAlive()) {
-    Module["onExit"]?.(code);
-    ABORT = true;
+var uewEpic = {
+  s: {
+    state: 0,
+    cred: "",
+    keep: true
+  },
+  CLIENT: "34a02cf8f4414e29b15921876da36f9a",
+  KEY: "uew_epic_session",
+  loginUrl() {
+    const back = "https://www.epicgames.com/id/api/redirect?clientId=" + this.CLIENT + "&responseType=code";
+    return "https://www.epicgames.com/id/login?redirectUrl=" + encodeURIComponent(back);
+  },
+  log(t) {
+    console.log("[epic] " + t);
+  },
+  code(text) {
+    const t = text.trim();
+    const m = t.match(/"authorizationCode"\s*:\s*"([0-9a-f]+)"/i) || t.match(/[?&]code=([0-9a-f]+)/i) || t.match(/^([0-9a-f]{32})$/i);
+    return m ? m[1] : null;
+  },
+  dialog(msg) {
+    const box = document.createElement("div");
+    const field = "width:100%;box-sizing:border-box;margin:6px 0;padding:11px 12px;background:#121212;border:1px solid #3a3a3a;color:#fff;border-radius:4px;font:inherit";
+    box.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#000c;font:14px system-ui,sans-serif;color:#fff";
+    box.innerHTML = `<form style="width:400px;max-width:calc(100vw - 32px);box-sizing:border-box;background:#202020;padding:28px 28px 22px;border-radius:8px;box-shadow:0 8px 32px #000a">\n        <div style="font-size:20px;font-weight:700;margin-bottom:6px">Sign in with Epic Games</div>\n        <div style="font-size:13px;color:#aaa;margin-bottom:18px;line-height:1.45">This game uses your Epic Games account. You sign in on Epic's own website, so your password never comes here.</div>\n        <div style="font-size:13px;font-weight:600;margin-bottom:6px">1. Sign in on epicgames.com</div>\n        <button type="button" data-open style="width:100%;padding:12px;border:0;border-radius:4px;background:#26bbff;color:#101014;font-weight:700;cursor:pointer;font:inherit;font-weight:700">Open Epic Games sign-in</button>\n        <div style="font-size:12px;color:#aaa;margin:8px 0 18px;line-height:1.45">Every sign-in option Epic has is there: email, Google, Apple, Xbox, PlayStation, Nintendo, Steam, Facebook and LEGO.\n          <a href="#" data-other style="color:#26bbff">Use a different account</a></div>\n        <div style="font-size:13px;font-weight:600;margin-bottom:2px">2. Paste what Epic shows</div>\n        <div style="font-size:12px;color:#aaa;line-height:1.45">After you sign in, Epic opens a short page of text. Copy all of it (or the authorizationCode) and paste it here.</div>\n        <input name="c" placeholder="Paste here" autocomplete="off" spellcheck="false" style="${field}">\n        <label style="display:block;margin:8px 0;font-size:12px;color:#ddd"><input name="r" type="checkbox" ${this.s.keep ? "checked" : ""}> Remember me in this browser</label>\n        <div data-msg style="min-height:18px;font-size:12px;color:#ff8f8f;margin:6px 0"></div>\n        <button style="width:100%;padding:12px;border:0;border-radius:4px;background:#26bbff;color:#101014;cursor:pointer;font:inherit;font-weight:700">Continue</button>\n        <div style="text-align:right;margin-top:12px"><a href="#" data-skip style="color:#aaa;font-size:12px">Play without Epic</a></div>\n      </form>`;
+    document.body.appendChild(box);
+    const f = box.querySelector("form"), say = t => {
+      box.querySelector("[data-msg]").textContent = t;
+    };
+    if (msg) say(msg);
+    box.querySelector("[data-open]").onclick = () => window.open(this.loginUrl(), "_blank", "noopener");
+    box.querySelector("[data-other]").onclick = e => {
+      e.preventDefault();
+      window.open("https://www.epicgames.com/id/logout?redirectUrl=" + encodeURIComponent(this.loginUrl()), "_blank", "noopener");
+    };
+    box.querySelector("[data-skip]").onclick = e => {
+      e.preventDefault();
+      box.remove();
+      this.log("playing without Epic");
+      this.s.state = -1;
+    };
+    f.onsubmit = e => {
+      e.preventDefault();
+      const c = this.code(f.c.value);
+      if (!c) {
+        say("That doesn't contain a sign-in code: copy the whole page Epic showed after you signed in");
+        return;
+      }
+      this.s.keep = f.r.checked;
+      this.s.cred = "authorization_code\n" + c;
+      box.remove();
+      this.s.state = 1;
+    };
+  },
+  start() {
+    const q = new URLSearchParams(location.search), s = this.s;
+    if (q.get("epiclogout") === "1") try {
+      localStorage.removeItem(this.KEY);
+    } catch (e) {}
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(this.KEY) || "null");
+    } catch (e) {}
+    if (saved && saved.refresh) {
+      s.cred = "refresh_token\n" + saved.refresh;
+      s.state = 1;
+      this.log("signing in as " + (saved.name || "?") + " (remembered)");
+    } else this.dialog();
+  },
+  done(ok, refresh, name, msg) {
+    const s = this.s;
+    s.cred = "";
+    if (ok) {
+      try {
+        if (s.keep && refresh) localStorage.setItem(this.KEY, JSON.stringify({
+          refresh,
+          name
+        })); else localStorage.removeItem(this.KEY);
+      } catch (e) {}
+      return;
+    }
+    try {
+      localStorage.removeItem(this.KEY);
+    } catch (e) {}
+    this.log("sign-in failed: " + msg);
+    s.state = 0;
+    this.dialog(msg + " (sign in again)");
   }
-  quit_(code, new ExitStatus(code));
 };
 
-/** @param {boolean|number=} implicit */ var exitJS = (status, implicit) => {
-  EXITSTATUS = status;
-  if (!keepRuntimeAlive()) {
-    exitRuntime();
-  }
-  _proc_exit(status);
-};
+function _epic_cred(buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(20, 0, 1, buf, cap);
+  buf >>>= 0;
+  stringToUTF8(uewEpic.s.cred, buf, cap);
+  return 1;
+}
+
+function _epic_done(ok, refresh, name, msg) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(21, 0, 1, ok, refresh, name, msg);
+  refresh >>>= 0;
+  name >>>= 0;
+  msg >>>= 0;
+  uewEpic.done(ok, refresh ? UTF8ToString(refresh) : "", name ? UTF8ToString(name) : "", msg ? UTF8ToString(msg) : "");
+}
+
+function _epic_namespace(buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(22, 0, 1, buf, cap);
+  buf >>>= 0;
+  stringToUTF8((Module.uewEpic || {}).namespace || "", buf, cap);
+  return 1;
+}
+
+function _epic_start() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(23, 0, 1);
+  if (typeof location === "undefined" || typeof document === "undefined") return 0;
+  const cfg = Module.uewEpic || {};
+  const mode = new URLSearchParams(location.search).get("epic") || cfg.mode;
+  if (mode !== "account") return 0;
+  Module.uewEpicClient = uewEpic;
+  uewEpic.start();
+  return 1;
+}
+
+function _epic_state() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(24, 0, 1);
+  return uewEpic.s.state;
+}
 
 function _fd_close(fd) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(25, 0, 1, fd);
   try {
     var stream = SYSCALLS.getStreamFromFD(fd);
     FS.close(stream);
@@ -5528,11 +6513,11 @@ const EWOULDBLOCK = 6;
 /** @param {number=} offset */ var doReadv = (stream, iov, iovcnt, offset) => {
   var ret = 0;
   for (var i = 0; i < iovcnt; i++) {
-    var ptr = HEAPU32[((iov) >>> 2) >>> 0];
-    var len = HEAPU32[(((iov) + (4)) >>> 2) >>> 0];
+    var ptr = (growMemViews(), HEAPU32)[((iov) >>> 2) >>> 0];
+    var len = (growMemViews(), HEAPU32)[(((iov) + (4)) >>> 2) >>> 0];
     iov += 8;
     try {
-      var curr = FS.read(stream, HEAP8, ptr, len, offset);
+      var curr = FS.read(stream, (growMemViews(), HEAP8), ptr, len, offset);
     } catch (e) {
       // On a non-blocking stream a subsequent read may would-block after we
       // already gathered data. POSIX readv is a single gather-read: return
@@ -5554,13 +6539,14 @@ const EWOULDBLOCK = 6;
 };
 
 function _fd_read(fd, iov, iovcnt, pnum) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(26, 0, 1, fd, iov, iovcnt, pnum);
   iov >>>= 0;
   iovcnt >>>= 0;
   pnum >>>= 0;
   try {
     var stream = SYSCALLS.getStreamFromFD(fd);
     var num = doReadv(stream, iov, iovcnt);
-    HEAPU32[((pnum) >>> 2) >>> 0] = num;
+    (growMemViews(), HEAPU32)[((pnum) >>> 2) >>> 0] = num;
     return 0;
   } catch (e) {
     if (typeof FS === "undefined" || !(e.name === "ErrnoError")) throw e;
@@ -5569,13 +6555,14 @@ function _fd_read(fd, iov, iovcnt, pnum) {
 }
 
 function _fd_seek(fd, offset, whence, newOffset) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(27, 0, 1, fd, offset, whence, newOffset);
   offset = bigintToI53Checked(offset);
   newOffset >>>= 0;
   try {
     if (isNaN(offset)) return EFBIG;
     var stream = SYSCALLS.getStreamFromFD(fd);
     FS.llseek(stream, offset, whence);
-    HEAP64[((newOffset) >>> 3) >>> 0] = BigInt(stream.position);
+    (growMemViews(), HEAP64)[((newOffset) >>> 3) >>> 0] = BigInt(stream.position);
     if (stream.getdents && !offset && whence === SEEK_SET) stream.getdents = null;
     // reset readdir state
     return 0;
@@ -5592,31 +6579,33 @@ function _fd_seek(fd, offset, whence, newOffset) {
   // socket send into multiple segments, breaking stream byte semantics.
   if (iovcnt == 1) {
     // Single iovec: write directly from HEAP8, no gather buffer needed.
-    return FS.write(stream, HEAP8, HEAPU32[((iov) >>> 2) >>> 0], HEAPU32[(((iov) + (4)) >>> 2) >>> 0], offset);
+    return FS.write(stream, (growMemViews(), HEAP8), (growMemViews(), HEAPU32)[((iov) >>> 2) >>> 0], (growMemViews(), 
+    HEAPU32)[(((iov) + (4)) >>> 2) >>> 0], offset);
   }
   var total = 0;
   for (var i = 0, p = iov; i < iovcnt; i++, p += 8) {
-    total += HEAPU32[(((p) + (4)) >>> 2) >>> 0];
+    total += (growMemViews(), HEAPU32)[(((p) + (4)) >>> 2) >>> 0];
   }
   var view = new Uint8Array(total);
   var voff = 0;
   for (var i = 0; i < iovcnt; i++, iov += 8) {
-    var ptr = HEAPU32[((iov) >>> 2) >>> 0];
-    var len = HEAPU32[(((iov) + (4)) >>> 2) >>> 0];
-    view.set(HEAPU8.subarray(ptr >>> 0, ptr + len >>> 0), voff);
+    var ptr = (growMemViews(), HEAPU32)[((iov) >>> 2) >>> 0];
+    var len = (growMemViews(), HEAPU32)[(((iov) + (4)) >>> 2) >>> 0];
+    view.set((growMemViews(), HEAPU8).subarray(ptr >>> 0, ptr + len >>> 0), voff);
     voff += len;
   }
   return FS.write(stream, view, 0, total, offset);
 };
 
 function _fd_write(fd, iov, iovcnt, pnum) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(28, 0, 1, fd, iov, iovcnt, pnum);
   iov >>>= 0;
   iovcnt >>>= 0;
   pnum >>>= 0;
   try {
     var stream = SYSCALLS.getStreamFromFD(fd);
     var num = doWritev(stream, iov, iovcnt);
-    HEAPU32[((pnum) >>> 2) >>> 0] = num;
+    (growMemViews(), HEAPU32)[((pnum) >>> 2) >>> 0] = num;
     return 0;
   } catch (e) {
     if (typeof FS === "undefined" || !(e.name === "ErrnoError")) throw e;
@@ -5692,7 +6681,7 @@ function _emscripten_glBufferData(target, size, data, usage) {
     // WebAssembly, so avoid uploading if size is zero. However we must still
     // call bufferData to establish a backing storage of zero bytes.
     if (data && size) {
-      GLctx.bufferData(target, HEAPU8, usage, data, size);
+      GLctx.bufferData(target, (growMemViews(), HEAPU8), usage, data, size);
     } else {
       GLctx.bufferData(target, size, usage);
     }
@@ -5700,7 +6689,7 @@ function _emscripten_glBufferData(target, size, data, usage) {
   }
 }
 
-var webglBufferSubData = (target, offset, size, data, src = HEAPU8) => {
+var webglBufferSubData = (target, offset, size, data, src = (growMemViews(), HEAPU8)) => {
   if (true) {
     size && GLctx.bufferSubData(target, offset, src, data, size);
     return;
@@ -5720,17 +6709,17 @@ var _emscripten_glClearBufferfi = (x0, x1, x2, x3) => GLctx.clearBufferfi(x0, x1
 
 function _emscripten_glClearBufferfv(buffer, drawbuffer, value) {
   value >>>= 0;
-  GLctx.clearBufferfv(buffer, drawbuffer, HEAPF32, ((value) >>> 2));
+  GLctx.clearBufferfv(buffer, drawbuffer, (growMemViews(), HEAPF32), ((value) >>> 2));
 }
 
 function _emscripten_glClearBufferiv(buffer, drawbuffer, value) {
   value >>>= 0;
-  GLctx.clearBufferiv(buffer, drawbuffer, HEAP32, ((value) >>> 2));
+  GLctx.clearBufferiv(buffer, drawbuffer, (growMemViews(), HEAP32), ((value) >>> 2));
 }
 
 function _emscripten_glClearBufferuiv(buffer, drawbuffer, value) {
   value >>>= 0;
-  GLctx.clearBufferuiv(buffer, drawbuffer, HEAPU32, ((value) >>> 2));
+  GLctx.clearBufferuiv(buffer, drawbuffer, (growMemViews(), HEAPU32), ((value) >>> 2));
 }
 
 var _emscripten_glColorMask = (red, green, blue, alpha) => {
@@ -5748,7 +6737,8 @@ function _emscripten_glCompressedTexSubImage2D(target, level, xoffset, yoffset, 
       GLctx.compressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, imageSize, data);
       return;
     }
-    GLctx.compressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, HEAPU8, data, imageSize);
+    GLctx.compressedTexSubImage2D(target, level, xoffset, yoffset, width, height, format, (growMemViews(), 
+    HEAPU8), data, imageSize);
     return;
   }
 }
@@ -5758,7 +6748,8 @@ function _emscripten_glCompressedTexSubImage3D(target, level, xoffset, yoffset, 
   if (GLctx.currentPixelUnpackBufferBinding) {
     GLctx.compressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, imageSize, data);
   } else {
-    GLctx.compressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, HEAPU8, data, imageSize);
+    GLctx.compressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, (growMemViews(), 
+    HEAPU8), data, imageSize);
   }
 }
 
@@ -5797,7 +6788,7 @@ var _emscripten_glCullFace = x0 => GLctx.cullFace(x0);
 function _emscripten_glDeleteFramebuffers(n, framebuffers) {
   framebuffers >>>= 0;
   for (var i = 0; i < n; ++i) {
-    var id = HEAP32[(((framebuffers) + (i * 4)) >>> 2) >>> 0];
+    var id = (growMemViews(), HEAP32)[(((framebuffers) + (i * 4)) >>> 2) >>> 0];
     var framebuffer = GL.framebuffers[id];
     if (!framebuffer) continue;
     // GL spec: "glDeleteFramebuffers silently ignores 0s and names that do not correspond to existing framebuffer objects".
@@ -5864,7 +6855,7 @@ function _emscripten_glDrawBuffers(n, bufs) {
   bufs >>>= 0;
   var bufArray = tempFixedLengthArray[n];
   for (var i = 0; i < n; i++) {
-    bufArray[i] = HEAP32[(((bufs) + (i * 4)) >>> 2) >>> 0];
+    bufArray[i] = (growMemViews(), HEAP32)[(((bufs) + (i * 4)) >>> 2) >>> 0];
   }
   GLctx.drawBuffers(bufArray);
 }
@@ -5926,7 +6917,7 @@ function _emscripten_glGetProgramInfoLog(program, maxLength, length, infoLog) {
   var log = GLctx.getProgramInfoLog(GL.programs[program]);
   if (log === null) log = "(unknown error)";
   var numBytesWrittenExclNull = (maxLength > 0 && infoLog) ? stringToUTF8(log, infoLog, maxLength) : 0;
-  if (length) HEAP32[((length) >>> 2) >>> 0] = numBytesWrittenExclNull;
+  if (length) (growMemViews(), HEAP32)[((length) >>> 2) >>> 0] = numBytesWrittenExclNull;
 }
 
 const GL_ACTIVE_ATTRIBUTES = 35721;
@@ -5960,7 +6951,7 @@ function _emscripten_glGetProgramiv(program, pname, p) {
   if (pname == GL_INFO_LOG_LENGTH) {
     var log = GLctx.getProgramInfoLog(program);
     if (log === null) log = "(unknown error)";
-    HEAP32[((p) >>> 2) >>> 0] = log.length + 1;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = log.length + 1;
   } else if (pname == GL_ACTIVE_UNIFORM_MAX_LENGTH) {
     if (!program.maxUniformLength) {
       var numActiveUniforms = GLctx.getProgramParameter(program, GL_ACTIVE_UNIFORMS);
@@ -5968,7 +6959,7 @@ function _emscripten_glGetProgramiv(program, pname, p) {
         program.maxUniformLength = Math.max(program.maxUniformLength, GLctx.getActiveUniform(program, i).name.length + 1);
       }
     }
-    HEAP32[((p) >>> 2) >>> 0] = program.maxUniformLength;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = program.maxUniformLength;
   } else if (pname == GL_ACTIVE_ATTRIBUTE_MAX_LENGTH) {
     if (!program.maxAttributeLength) {
       var numActiveAttributes = GLctx.getProgramParameter(program, GL_ACTIVE_ATTRIBUTES);
@@ -5976,7 +6967,7 @@ function _emscripten_glGetProgramiv(program, pname, p) {
         program.maxAttributeLength = Math.max(program.maxAttributeLength, GLctx.getActiveAttrib(program, i).name.length + 1);
       }
     }
-    HEAP32[((p) >>> 2) >>> 0] = program.maxAttributeLength;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = program.maxAttributeLength;
   } else if (pname == GL_ACTIVE_UNIFORM_BLOCK_MAX_NAME_LENGTH) {
     if (!program.maxUniformBlockNameLength) {
       var numActiveUniformBlocks = GLctx.getProgramParameter(program, GL_ACTIVE_UNIFORM_BLOCKS);
@@ -5984,9 +6975,9 @@ function _emscripten_glGetProgramiv(program, pname, p) {
         program.maxUniformBlockNameLength = Math.max(program.maxUniformBlockNameLength, GLctx.getActiveUniformBlockName(program, i).length + 1);
       }
     }
-    HEAP32[((p) >>> 2) >>> 0] = program.maxUniformBlockNameLength;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = program.maxUniformBlockNameLength;
   } else {
-    HEAP32[((p) >>> 2) >>> 0] = GLctx.getProgramParameter(program, pname);
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = GLctx.getProgramParameter(program, pname);
   }
 }
 
@@ -5996,7 +6987,7 @@ function _emscripten_glGetShaderInfoLog(shader, maxLength, length, infoLog) {
   var log = GLctx.getShaderInfoLog(GL.shaders[shader]);
   if (log === null) log = "(unknown error)";
   var numBytesWrittenExclNull = (maxLength > 0 && infoLog) ? stringToUTF8(log, infoLog, maxLength) : 0;
-  if (length) HEAP32[((length) >>> 2) >>> 0] = numBytesWrittenExclNull;
+  if (length) (growMemViews(), HEAP32)[((length) >>> 2) >>> 0] = numBytesWrittenExclNull;
 }
 
 const GL_SHADER_SOURCE_LENGTH = 35720;
@@ -6018,15 +7009,15 @@ function _emscripten_glGetShaderiv(shader, pname, p) {
     // (An empty string is falsey, so we can just check that instead of
     // looking at log.length.)
     var logLength = log ? log.length + 1 : 0;
-    HEAP32[((p) >>> 2) >>> 0] = logLength;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = logLength;
   } else if (pname == GL_SHADER_SOURCE_LENGTH) {
     var source = GLctx.getShaderSource(GL.shaders[shader]);
     // source may be a null, or the empty string, both of which are falsey
     // values that we report a 0 length for.
     var sourceLength = source ? source.length + 1 : 0;
-    HEAP32[((p) >>> 2) >>> 0] = sourceLength;
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = sourceLength;
   } else {
-    HEAP32[((p) >>> 2) >>> 0] = GLctx.getShaderParameter(GL.shaders[shader], pname);
+    (growMemViews(), HEAP32)[((p) >>> 2) >>> 0] = GLctx.getShaderParameter(GL.shaders[shader], pname);
   }
 }
 
@@ -6238,13 +7229,14 @@ var heapObjectForWebGLType = type => {
   // Also the type HEAPU16 is not tested for explicitly, but any unrecognized type will return out HEAPU16.
   // (since most types are HEAPU16)
   type -= GL_BYTE;
-  if (type == GL_BYTE - GL_BYTE) return HEAP8;
-  if (type == GL_UNSIGNED_BYTE - GL_BYTE) return HEAPU8;
-  if (type == GL_SHORT - GL_BYTE) return HEAP16;
-  if (type == GL_INT - GL_BYTE) return HEAP32;
-  if (type == GL_FLOAT - GL_BYTE) return HEAPF32;
-  if (type == GL_UNSIGNED_INT - GL_BYTE || type == GL_UNSIGNED_INT_24_8 - GL_BYTE || type == GL_UNSIGNED_INT_2_10_10_10_REV - GL_BYTE || type == GL_UNSIGNED_INT_10F_11F_11F_REV - GL_BYTE || type == GL_UNSIGNED_INT_5_9_9_9_REV - GL_BYTE) return HEAPU32;
-  return HEAPU16;
+  if (type == GL_BYTE - GL_BYTE) return growMemViews(), HEAP8;
+  if (type == GL_UNSIGNED_BYTE - GL_BYTE) return growMemViews(), HEAPU8;
+  if (type == GL_SHORT - GL_BYTE) return growMemViews(), HEAP16;
+  if (type == GL_INT - GL_BYTE) return growMemViews(), HEAP32;
+  if (type == GL_FLOAT - GL_BYTE) return growMemViews(), HEAPF32;
+  if (type == GL_UNSIGNED_INT - GL_BYTE || type == GL_UNSIGNED_INT_24_8 - GL_BYTE || type == GL_UNSIGNED_INT_2_10_10_10_REV - GL_BYTE || type == GL_UNSIGNED_INT_10F_11F_11F_REV - GL_BYTE || type == GL_UNSIGNED_INT_5_9_9_9_REV - GL_BYTE) return growMemViews(), 
+  HEAPU32;
+  return growMemViews(), HEAPU16;
 };
 
 var toTypedArrayIndex = (pointer, heap) => pointer >>> (31 - Math.clz32(heap.BYTES_PER_ELEMENT));
@@ -6320,7 +7312,7 @@ var _emscripten_glUniform1i = (location, v0) => {
 
 function _emscripten_glUniform1iv(location, count, value) {
   value >>>= 0;
-  count && GLctx.uniform1iv(webglGetUniformLocation(location), HEAP32, ((value) >>> 2), count);
+  count && GLctx.uniform1iv(webglGetUniformLocation(location), (growMemViews(), HEAP32), ((value) >>> 2), count);
 }
 
 var _emscripten_glUniformBlockBinding = (program, uniformBlockIndex, uniformBlockBinding) => {
@@ -6362,6 +7354,7 @@ var stringToNewUTF8 = str => {
 };
 
 function _host_gamepad(index, buttons, triggers, sticks) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(29, 0, 1, index, buttons, triggers, sticks);
   buttons >>>= 0;
   triggers >>>= 0;
   sticks >>>= 0;
@@ -6372,21 +7365,22 @@ function _host_gamepad(index, buttons, triggers, sticks) {
   const bits = [ [ 12, 1 ], [ 13, 2 ], [ 14, 4 ], [ 15, 8 ], [ 9, 16 ], [ 8, 32 ], [ 10, 64 ], [ 11, 128 ], [ 4, 256 ], [ 5, 512 ], [ 16, 1024 ], [ 0, 4096 ], [ 1, 8192 ], [ 2, 16384 ], [ 3, 32768 ] ];
   let m = 0;
   for (const [i, bit] of bits) if (on(i)) m |= bit;
-  HEAPU16[buttons / 2 >>> 0] = m;
-  HEAPU8[triggers >>> 0] = Math.round((b[6] ? b[6].value : 0) * 255);
-  HEAPU8[triggers + 1 >>> 0] = Math.round((b[7] ? b[7].value : 0) * 255);
+  (growMemViews(), HEAPU16)[buttons / 2 >>> 0] = m;
+  (growMemViews(), HEAPU8)[triggers >>> 0] = Math.round((b[6] ? b[6].value : 0) * 255);
+  (growMemViews(), HEAPU8)[triggers + 1 >>> 0] = Math.round((b[7] ? b[7].value : 0) * 255);
   const ax = (i, flip) => {
     const v = (p.axes[i] || 0) * (flip ? -1 : 1);
     return Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
   };
-  HEAP16[sticks / 2 >>> 0] = ax(0);
-  HEAP16[sticks / 2 + 1 >>> 0] = ax(1, true);
-  HEAP16[sticks / 2 + 2 >>> 0] = ax(2);
-  HEAP16[sticks / 2 + 3 >>> 0] = ax(3, true);
+  (growMemViews(), HEAP16)[sticks / 2 >>> 0] = ax(0);
+  (growMemViews(), HEAP16)[sticks / 2 + 1 >>> 0] = ax(1, true);
+  (growMemViews(), HEAP16)[sticks / 2 + 2 >>> 0] = ax(2);
+  (growMemViews(), HEAP16)[sticks / 2 + 3 >>> 0] = ax(3, true);
   return 1;
 }
 
 function _host_lock_pointer(lock) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(30, 0, 1, lock);
   const c = Module.canvas;
   if (!c || typeof document === "undefined") return;
   Module.uewWantLock = !!lock;
@@ -6404,19 +7398,57 @@ function _host_lock_pointer(lock) {
   }
 }
 
+function _host_open_url(p) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(31, 0, 1, p);
+  p >>>= 0;
+  if (typeof document === "undefined") return 0;
+  const url = UTF8ToString(p);
+  if (!/^https?:\/\//i.test(url)) return 0;
+  console.log("[web] the game opens " + url);
+  let w = null;
+  try {
+    w = window.open(url, "_blank", "noopener");
+  } catch (e) {}
+  if (w) return 1;
+  const bar = document.createElement("div");
+  bar.style.cssText = "position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483647;background:#1b1f24;color:#e6e6e6;" + "font:14px system-ui,sans-serif;padding:10px 14px;border-radius:8px;box-shadow:0 6px 24px #000a;display:flex;gap:12px;align-items:center";
+  const host = ((() => {
+    try {
+      return new URL(url).host;
+    } catch (e) {
+      return url;
+    }
+  }))();
+  bar.innerHTML = '<span>The game wants to open <b></b></span><button style="padding:6px 12px;border:0;border-radius:4px;background:#2d73ff;color:#fff;cursor:pointer">Open</button><a href="#" style="color:#9aa">Not now</a>';
+  bar.querySelector("b").textContent = host;
+  bar.querySelector("button").onclick = () => {
+    window.open(url, "_blank", "noopener");
+    bar.remove();
+  };
+  bar.querySelector("a").onclick = e => {
+    e.preventDefault();
+    bar.remove();
+  };
+  document.body.appendChild(bar);
+  return 1;
+}
+
 function _host_page_int(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(32, 0, 1, name);
   name >>>= 0;
   const v = typeof Module !== "undefined" ? Module[UTF8ToString(name)] : 0;
   return v ? v | 0 : 0;
 }
 
 function _host_query_flag(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(33, 0, 1, name);
   name >>>= 0;
   if (typeof location === "undefined") return 0;
   return new RegExp("[?&]" + UTF8ToString(name) + "=1(&|$)").test(location.search) ? 1 : 0;
 }
 
 function _host_query_hex(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(34, 0, 1, name);
   name >>>= 0;
   if (typeof location === "undefined") return 0;
   const m = new RegExp("[?&]" + UTF8ToString(name) + "=([0-9a-fA-F]+)(&|$)").exec(location.search);
@@ -6424,6 +7456,7 @@ function _host_query_hex(name) {
 }
 
 function _host_query_int(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(35, 0, 1, name);
   name >>>= 0;
   if (typeof location === "undefined") return 0;
   const m = new RegExp("[?&]" + UTF8ToString(name) + "=(\\d+)").exec(location.search);
@@ -6431,6 +7464,7 @@ function _host_query_int(name) {
 }
 
 function _host_rumble(index, lo, hi) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(36, 0, 1, index, lo, hi);
   const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
   const p = Array.from(pads).filter(x => x && x.connected)[index];
   const a = p && p.vibrationActuator;
@@ -6442,17 +7476,20 @@ function _host_rumble(index, lo, hi) {
 }
 
 function _host_show_cursor(show) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(37, 0, 1, show);
   const c = Module.canvas;
   if (c) c.style.cursor = show ? "default" : "none";
 }
 
 function _inet_claims(host) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(38, 0, 1, host);
   host >>>= 0;
   const n = Module.uewNet;
   return n && n.http && (!n.claim || n.claim(UTF8ToString(host))) ? 1 : 0;
 }
 
 function _inet_request(method, url, headers, body, len, status, hlen) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(39, 0, 1, method, url, headers, body, len, status, hlen);
   method >>>= 0;
   url >>>= 0;
   headers >>>= 0;
@@ -6466,7 +7503,7 @@ function _inet_request(method, url, headers, body, len, status, hlen) {
       method: UTF8ToString(method),
       url: UTF8ToString(url),
       headers: UTF8ToString(headers),
-      body: HEAPU8.slice(body, body + len)
+      body: (growMemViews(), HEAPU8).slice(body, body + len)
     });
   } catch (e) {
     console.log("[net] handler failed: " + e);
@@ -6493,21 +7530,23 @@ function _inet_request(method, url, headers, body, len, status, hlen) {
     h: (new TextEncoder).encode(h),
     b
   };
-  HEAP32[status / 4 >>> 0] = r.status || 200;
-  HEAP32[hlen / 4 >>> 0] = n.last.h.length;
+  (growMemViews(), HEAP32)[status / 4 >>> 0] = r.status || 200;
+  (growMemViews(), HEAP32)[hlen / 4 >>> 0] = n.last.h.length;
   return b.length;
 }
 
 function _inet_take(headers, body) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(40, 0, 1, headers, body);
   headers >>>= 0;
   body >>>= 0;
   const l = Module.uewNet.last;
-  HEAPU8.set(l.h, headers >>> 0);
-  HEAPU8.set(l.b, body >>> 0);
+  (growMemViews(), HEAPU8).set(l.h, headers >>> 0);
+  (growMemViews(), HEAPU8).set(l.b, body >>> 0);
   Module.uewNet.last = null;
 }
 
 function _js_audio_open(rate) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(41, 0, 1, rate);
   if (Module.uewAudio) return 1;
   if (typeof AudioContext === "undefined" || !globalThis.AudioWorkletNode) return 0;
   const A = Module.uewAudio = {
@@ -6543,6 +7582,7 @@ function _js_audio_open(rate) {
 }
 
 function _js_audio_queued() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(42, 0, 1);
   const A = Module.uewAudio;
   if (!A) return 0;
   // until the page may play sound, time still passes (games wait for sounds to end) and samples are dropped
@@ -6564,15 +7604,17 @@ function _js_audio_queued() {
 }
 
 function _js_audio_restart() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(43, 0, 1);
   const A = Module.uewAudio;
   if (A) A.start = -1;
 }
 
 function _js_audio_write(frames, count) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(44, 0, 1, frames, count);
   frames >>>= 0;
   const A = Module.uewAudio;
   if (!A) return;
-  const src = HEAPF32.subarray(frames / 4 >>> 0, frames / 4 + count * 2 >>> 0);
+  const src = (growMemViews(), HEAPF32).subarray(frames / 4 >>> 0, frames / 4 + count * 2 >>> 0);
   // loudest recent sample (every 8th), for tests that check sound is really produced
   for (let i = 0; i < src.length; i += 8) {
     const v = Math.abs(src[i]);
@@ -6588,13 +7630,88 @@ function _js_audio_write(frames, count) {
   if (A.node) A.node.port.postMessage(b, [ b.buffer ]); else if (A.pending.length < 64) A.pending.push(b);
 }
 
+function _js_mic_open(rate) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(45, 0, 1, rate);
+  if (Module.uewMic) return 1;
+  if (typeof AudioContext === "undefined" || !globalThis.AudioWorkletNode || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 0;
+  const M = Module.uewMic = {
+    q: [],
+    off: 0,
+    frames: 0,
+    rate
+  };
+  navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true
+    }
+  }).then(stream => {
+    const ctx = M.ctx = new AudioContext({
+      sampleRate: rate
+    });
+    const code = `class C extends AudioWorkletProcessor {\n            process(inp) { const c = inp[0] && inp[0][0]; if (c && c.length) this.port.postMessage(c.slice(0)); return true; } }\n            registerProcessor("uew-in", C);`;
+    const url = URL.createObjectURL(new Blob([ code ], {
+      type: "text/javascript"
+    }));
+    return ctx.audioWorklet.addModule(url).then(() => {
+      const node = new AudioWorkletNode(ctx, "uew-in", {
+        numberOfInputs: 1,
+        numberOfOutputs: 0
+      });
+      node.port.onmessage = e => {
+        M.q.push(e.data);
+        M.frames += e.data.length;
+        while (M.frames - M.off > rate) {
+          M.frames -= M.q[0].length;
+          M.q.shift();
+          M.off = 0;
+        }
+      };
+      ctx.createMediaStreamSource(stream).connect(node);
+      const resume = () => {
+        if (ctx.state !== "running") ctx.resume();
+      };
+      resume();
+      for (const ev of [ "keydown", "mousedown", "touchstart", "pointerdown" ]) window.addEventListener(ev, resume, {
+        capture: true
+      });
+      console.log("[dsound] microphone open at " + rate + " Hz");
+    });
+  }).catch(err => console.log("[dsound] microphone unavailable: " + err));
+  return 1;
+}
+
+function _js_mic_read(out, max) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(46, 0, 1, out, max);
+  out >>>= 0;
+  const M = Module.uewMic;
+  if (!M) return 0;
+  let n = 0;
+  while (n < max && M.q.length) {
+    const b = M.q[0], k = Math.min(max - n, b.length - M.off);
+    (growMemViews(), HEAPF32).set(b.subarray(M.off, M.off + k), out / 4 + n >>> 0);
+    n += k;
+    M.off += k;
+    if (M.off >= b.length) {
+      M.frames -= b.length;
+      M.q.shift();
+      M.off = 0;
+    }
+  }
+  return n;
+}
+
 function _net_avail(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(47, 0, 1, id);
   const c = Module.uewNet && Module.uewNet.conns ? Module.uewNet.conns[id] : null;
   if (!c) return -1;
   return c.qlen ? c.qlen : c.closed ? -1 : 0;
 }
 
 function _net_claim(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(48, 0, 1, name);
   name >>>= 0;
   const n = Module.uewNet;
   if (!n) return 0;
@@ -6613,7 +7730,26 @@ function _net_claim(name) {
   return i;
 }
 
+function _net_claim_ip(ip) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(49, 0, 1, ip);
+  ip >>>= 0;
+  const n = Module.uewNet;
+  const s = UTF8ToString(ip);
+  if (!n || !n.wisp || !n.wisp.ok(s)) return 0;
+  n.names = n.names || [ null ];
+  let i = n.names.findIndex(r => r && r.name === s && r.wisp);
+  if (i < 0) {
+    i = n.names.length;
+    n.names.push({
+      name: s,
+      wisp: true
+    });
+  }
+  return i;
+}
+
 function _net_close(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(50, 0, 1, id);
   const c = Module.uewNet && Module.uewNet.conns ? Module.uewNet.conns[id] : null;
   if (c) {
     if (c.close) c.close();
@@ -6622,6 +7758,7 @@ function _net_close(id) {
 }
 
 function _net_open(route, port, udp) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(51, 0, 1, route, port, udp);
   const n = Module.uewNet;
   const r = n && n.names ? n.names[route] : null;
   if (!r) return 0;
@@ -6646,6 +7783,7 @@ function _net_open(route, port, udp) {
 }
 
 function _net_recv(id, p, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(52, 0, 1, id, p, cap);
   p >>>= 0;
   const c = Module.uewNet.conns[id];
   if (!c) return -1;
@@ -6653,7 +7791,7 @@ function _net_recv(id, p, cap) {
   let n = 0;
   while (n < cap && c.q.length) {
     const d = c.q[0], k = Math.min(cap - n, d.length);
-    HEAPU8.set(d.subarray(0, k), p + n >>> 0);
+    (growMemViews(), HEAPU8).set(d.subarray(0, k), p + n >>> 0);
     n += k;
     if (k == d.length) c.q.shift(); else c.q[0] = d.subarray(k);
   }
@@ -6661,13 +7799,1137 @@ function _net_recv(id, p, cap) {
   return n;
 }
 
-function _net_send(id, p, n) {
+function _net_recv1(id, p, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(53, 0, 1, id, p, cap);
   p >>>= 0;
   const c = Module.uewNet.conns[id];
-  if (c && c.send) c.send(HEAPU8.slice(p, p + n));
+  if (!c) return -1;
+  if (!c.q.length) return c.closed ? -1 : 0;
+  const d = c.q.shift();
+  c.qlen -= d.length;
+  const k = Math.min(cap, d.length);
+  (growMemViews(), HEAPU8).set(d.subarray(0, k), p >>> 0);
+  return k;
+}
+
+function _net_send(id, p, n) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(54, 0, 1, id, p, n);
+  p >>>= 0;
+  const c = Module.uewNet.conns[id];
+  if (c && c.send) c.send((growMemViews(), HEAPU8).slice(p, p + n));
+}
+
+function _random_get(buffer, size) {
+  buffer >>>= 0;
+  size >>>= 0;
+  return randomFill((growMemViews(), HEAPU8).subarray(buffer >>> 0, buffer + size >>> 0));
+}
+
+var uewSCM = {
+  s: null,
+  PROTOCOL: 65581,
+  EMSG: {
+    Multi: 1,
+    ClientHeartBeat: 703,
+    ClientLogOnResponse: 751,
+    ClientLoggedOff: 757,
+    ClientAccountInfo: 768,
+    ClientGameConnectTokens: 779,
+    ClientCMList: 783,
+    ClientGetAppOwnershipTicket: 857,
+    ClientGetAppOwnershipTicketResponse: 858,
+    ClientAuthList: 5432,
+    ClientAuthListAck: 5575,
+    ClientGamesPlayed: 742,
+    ClientLogon: 5514,
+    ClientRequestEncryptedAppTicket: 5526,
+    ClientRequestEncryptedAppTicketResponse: 5527,
+    ServiceMethodCallFromClientNonAuthed: 9804,
+    ServiceMethodResponse: 147,
+    ClientHello: 9805
+  },
+  CMS: [ "cmp1-ord1.steamserver.net:443", "cmp2-ord1.steamserver.net:443", "cmp1-iad1.steamserver.net:443", "cmp1-sea1.steamserver.net:443", "cmp1-lax1.steamserver.net:443", "cmp1-fra1.steamserver.net:443", "cmp1-ams1.steamserver.net:443", "cmp1-sto3.steamserver.net:443" ],
+  pb: {
+    varint(out, v) {
+      v = BigInt.asUintN(64, BigInt(v));
+      while (v >= 128n) {
+        out.push(Number(v & 127n) | 128);
+        v >>= 7n;
+      }
+      out.push(Number(v));
+    },
+    enc(fields) {
+      const out = [], te = new TextEncoder;
+      for (const [n, k, v] of fields) {
+        if (v === undefined || v === null) continue;
+        if (k === "v" || k === "b") {
+          this.varint(out, n << 3);
+          this.varint(out, k === "b" ? (v ? 1 : 0) : v);
+        } else if (k === "q") {
+          this.varint(out, n << 3 | 1);
+          let x = BigInt.asUintN(64, BigInt(v));
+          for (let i = 0; i < 8; i++) {
+            out.push(Number(x & 255n));
+            x >>= 8n;
+          }
+        } else {
+          const b = k === "s" ? te.encode(v) : v;
+          this.varint(out, n << 3 | 2);
+          this.varint(out, b.length);
+          for (let i = 0; i < b.length; i++) out.push(b[i]);
+        }
+      }
+      return Uint8Array.from(out);
+    },
+    dec(b) {
+      const m = new Map;
+      let p = 0;
+      const rv = () => {
+        let r = 0n, s = 0n, c;
+        do {
+          c = b[p++];
+          r |= BigInt(c & 127) << s;
+          s += 7n;
+        } while (c & 128);
+        return r;
+      };
+      while (p < b.length) {
+        const key = Number(rv()), n = key >>> 3, wt = key & 7;
+        let v;
+        if (wt === 0) v = rv(); else if (wt === 1) {
+          v = 0n;
+          for (let i = 7; i >= 0; i--) v = v << 8n | BigInt(b[p + i]);
+          p += 8;
+        } else if (wt === 2) {
+          const l = Number(rv());
+          v = b.subarray(p, p + l);
+          p += l;
+        } else if (wt === 5) {
+          v = b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24;
+          p += 4;
+        } else break;
+        if (!m.has(n)) m.set(n, []);
+        m.get(n).push(v);
+      }
+      return m;
+    },
+    str(m, n) {
+      const v = m.get(n);
+      return v ? (new TextDecoder).decode(v[0]) : "";
+    },
+    num(m, n, d = 0) {
+      const v = m.get(n);
+      return v ? Number(BigInt.asIntN(64, BigInt(v[0]))) : d;
+    },
+    big(m, n) {
+      const v = m.get(n);
+      return v ? BigInt(v[0]) : 0n;
+    },
+    bytes(m, n) {
+      const v = m.get(n);
+      return v ? v[0] : new Uint8Array(0);
+    },
+    all(m, n) {
+      return m.get(n) || [];
+    }
+  },
+  get() {
+    if (this.s) return this.s;
+    this.s = {
+      state: 0,
+      ws: null,
+      steamid: 0n,
+      session: 0,
+      jobs: new Map,
+      nextJob: 1n,
+      tokens: [],
+      tickets: [],
+      acks: new Map,
+      acked: new Set,
+      owner: new Map,
+      name: "",
+      appid: 0,
+      reqs: new Map,
+      nextReq: 1,
+      seq: 0,
+      heartbeat: 0
+    };
+    return this.s;
+  },
+  log(t) {
+    console.log("[steam] " + t);
+  },
+  connect() {
+    const W = Module.uewNet && Module.uewNet.wisp, q = new URLSearchParams(location.search);
+    const via = W && (q.has("steamwisp") ? q.get("steamwisp") !== "0" : !!(Module.uewWisp && Module.uewWisp.steam));
+    return via ? this.connectTcp(W) : this.connectWs();
+  },
+  connectWs() {
+    const s = this.get();
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem("uew_steam_cms") || "[]");
+    } catch (e) {}
+    const q = new URLSearchParams(location.search).get("steamcm");
+    const hosts = [ ...new Set([ ...(q ? [ q ] : []), ...list, ...this.CMS ]) ];
+    return new Promise((resolve, reject) => {
+      const tryNext = i => {
+        if (i >= hosts.length) {
+          reject(new Error("can't reach Steam's servers"));
+          return;
+        }
+        const ws = new WebSocket("wss://" + hosts[i] + "/cmsocket/");
+        ws.binaryType = "arraybuffer";
+        const t = setTimeout(() => {
+          ws.onopen = ws.onerror = null;
+          ws.close();
+          tryNext(i + 1);
+        }, 6e3);
+        ws.onopen = () => {
+          clearTimeout(t);
+          s.ws = ws;
+          ws.onmessage = e => this.onPacket(new Uint8Array(e.data));
+          ws.onclose = () => {
+            if (s.ws === ws) {
+              s.ws = null;
+              if (s.state === 1) {
+                this.log("disconnected from Steam");
+                s.state = -1;
+              }
+            }
+          };
+          this.send(this.EMSG.ClientHello, this.pb.enc([ [ 1, "v", this.PROTOCOL ] ]));
+          resolve();
+        };
+        ws.onerror = () => {
+          clearTimeout(t);
+          ws.onopen = ws.onerror = null;
+          tryNext(i + 1);
+        };
+      };
+      tryNext(0);
+    });
+  },
+  UNIVERSE_KEY: "30819d300d06092a864886f70d010101050003818b0030818702818100dfec1ad62c10662c17353a14b07c59117f9dd3d82b7ae3e015cd191e46e87b8774a2184631a9031479828ee945a24912a923687389cf69a1b16146bdc1bebfd6011bd881d4dc90fbfe4f527366cb9570d7c58eba1c7a3375a1623446bb60b78068fa13a77a8a374b9ec6f45d5f3a99f99ec43ae963a2bb881928e0e714c04289020111",
+  TCP_CMS: [ "ext1-ord1.steamserver.net:27017", "ext1-iad1.steamserver.net:27017", "ext1-sea1.steamserver.net:27017", "ext1-fra1.steamserver.net:27017" ],
+  connectTcp(W) {
+    const s = this.get(), sub = crypto.subtle;
+    let list = [];
+    try {
+      list = JSON.parse(localStorage.getItem("uew_steam_cms_tcp") || "[]");
+    } catch (e) {}
+    const hosts = [ ...new Set([ ...list, ...this.TCP_CMS ]) ];
+    const hex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+    const cat = (...a) => {
+      const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0));
+      let p = 0;
+      for (const x of a) {
+        o.set(x, p);
+        p += x.length;
+      }
+      return o;
+    };
+    const crc32 = b => {
+      let c = ~0;
+      for (const x of b) {
+        c ^= x;
+        for (let k = 0; k < 8; k++) c = c >>> 1 ^ (3988292384 & -(c & 1));
+      }
+      return ~c >>> 0;
+    };
+    const zero = new Uint8Array(16), pad = new Uint8Array(16).fill(16);
+    return new Promise((resolve, reject) => {
+      const tryNext = i => {
+        if (i >= hosts.length) {
+          reject(new Error("can't reach Steam's servers through WISP"));
+          return;
+        }
+        const [host, port] = hosts[i].split(":");
+        const c = W.open(host, +port || 27017, false);
+        let inbuf = new Uint8Array(0), stage = 0, aes = null, hmac = null, inq = Promise.resolve(), outq = Promise.resolve();
+        const fail = why => {
+          if (stage < 3) {
+            stage = 9;
+            clearTimeout(t);
+            c.close();
+            this.log(hosts[i] + ": " + why);
+            tryNext(i + 1);
+          }
+        };
+        const t = setTimeout(() => fail("no answer"), 8e3);
+        const frame = d => {
+          const f = new Uint8Array(8 + d.length), v = new DataView(f.buffer);
+          v.setUint32(0, d.length, true);
+          v.setUint32(4, 825250902, true);
+          f.set(d, 8);
+          c.send(f);
+        };
+        // one AES block without chaining, from WebCrypto's CBC (which has no ECB): encrypting with a zero IV, and
+        // decrypting with a second block made so the padding check passes
+        const ecbEnc = async b => new Uint8Array(await sub.encrypt({
+          name: "AES-CBC",
+          iv: zero
+        }, aes, b)).subarray(0, 16);
+        const ecbDec = async b => {
+          const x = new Uint8Array(16);
+          for (let k = 0; k < 16; k++) x[k] = b[k] ^ pad[k];
+          return new Uint8Array(await sub.decrypt({
+            name: "AES-CBC",
+            iv: zero
+          }, aes, cat(b, await ecbEnc(x))));
+        };
+        const seal = async plain => {
+          const iv = new Uint8Array(16);
+          crypto.getRandomValues(iv.subarray(13));
+          iv.set(new Uint8Array(await sub.sign("HMAC", hmac, cat(iv.subarray(13), plain))).subarray(0, 13));
+          return cat(await ecbEnc(iv), new Uint8Array(await sub.encrypt({
+            name: "AES-CBC",
+            iv
+          }, aes, plain)));
+        };
+        const open = async d => {
+          const iv = await ecbDec(d.subarray(0, 16));
+          const plain = new Uint8Array(await sub.decrypt({
+            name: "AES-CBC",
+            iv
+          }, aes, d.subarray(16)));
+          const h = new Uint8Array(await sub.sign("HMAC", hmac, cat(iv.subarray(13), plain)));
+          for (let k = 0; k < 13; k++) if (h[k] !== iv[k]) throw new Error("bad HMAC");
+          return plain;
+        };
+        const handshake = async d => {
+          const v = new DataView(d.buffer, d.byteOffset, d.byteLength), emsg = v.getUint32(0, true);
+          if (stage === 0 && emsg === 1303) {
+            // ChannelEncryptRequest: protocol, universe, challenge
+            const key = crypto.getRandomValues(new Uint8Array(32));
+            const rsa = await sub.importKey("spki", hex(this.UNIVERSE_KEY), {
+              name: "RSA-OAEP",
+              hash: "SHA-1"
+            }, false, [ "encrypt" ]);
+            const blob = new Uint8Array(await sub.encrypt({
+              name: "RSA-OAEP"
+            }, rsa, cat(key, d.subarray(28))));
+            aes = await sub.importKey("raw", key, "AES-CBC", false, [ "encrypt", "decrypt" ]);
+            hmac = await sub.importKey("raw", key.subarray(0, 16), {
+              name: "HMAC",
+              hash: "SHA-1"
+            }, false, [ "sign" ]);
+            const r = new Uint8Array(20 + 8 + blob.length + 8), rv = new DataView(r.buffer);
+            rv.setUint32(0, 1304, true);
+            rv.setBigUint64(4, 18446744073709551615n, true);
+            rv.setBigUint64(12, 18446744073709551615n, true);
+            rv.setUint32(20, 1, true);
+            rv.setUint32(24, 128, true);
+            r.set(blob, 28);
+            rv.setUint32(28 + blob.length, crc32(blob), true);
+            stage = 1;
+            frame(r);
+          } else if (stage === 1 && emsg === 1305) {
+            // ChannelEncryptResult
+            const er = v.getUint32(20, true);
+            if (er !== 1) {
+              fail("channel encryption refused (" + er + ")");
+              return;
+            }
+            stage = 3;
+            clearTimeout(t);
+            s.ws = {
+              send: p => {
+                outq = outq.then(async () => frame(await seal(p))).catch(() => {});
+              }
+            };
+            c.end = () => {
+              if (s.ws && s.ws.c === c) {
+                s.ws = null;
+                if (s.state === 1) {
+                  this.log("disconnected from Steam");
+                  s.state = -1;
+                }
+              }
+            };
+            s.ws.c = c;
+            this.log("connected to Steam through WISP (" + hosts[i] + ")");
+            this.send(this.EMSG.ClientHello, this.pb.enc([ [ 1, "v", this.PROTOCOL ] ]));
+            resolve();
+          }
+        };
+        c.end = () => fail("closed");
+        c.push = data => {
+          inbuf = cat(inbuf, data);
+          while (inbuf.length >= 8) {
+            const v = new DataView(inbuf.buffer, inbuf.byteOffset), n = v.getUint32(0, true);
+            if (v.getUint32(4, true) !== 825250902) {
+              fail("not a Steam server");
+              return;
+            }
+            if (inbuf.length < 8 + n) break;
+            const d = inbuf.slice(8, 8 + n);
+            inbuf = inbuf.slice(8 + n);
+            if (stage < 3) inq = inq.then(() => handshake(d)).catch(e => fail(e.message)); else inq = inq.then(async () => this.onPacket(await open(d))).catch(e => this.log("Steam packet: " + e.message));
+          }
+        };
+      };
+      tryNext(0);
+    });
+  },
+  send(emsg, body, hdr = []) {
+    const s = this.get();
+    const h = this.pb.enc([ [ 1, "q", s.steamid || 76561197960265728n ], [ 2, "v", s.session ], ...hdr ]);
+    const p = new Uint8Array(8 + h.length + body.length);
+    const dv = new DataView(p.buffer);
+    dv.setUint32(0, (emsg | 2147483648) >>> 0, true);
+    dv.setUint32(4, h.length, true);
+    p.set(h, 8);
+    p.set(body, 8 + h.length);
+    if (s.ws) s.ws.send(p);
+  },
+  job(emsg, body, hdr = []) {
+    const s = this.get();
+    const id = s.nextJob++;
+    return new Promise((resolve, reject) => {
+      s.jobs.set(id, {
+        resolve,
+        t: setTimeout(() => {
+          s.jobs.delete(id);
+          reject(new Error("Steam did not answer"));
+        }, 2e4)
+      });
+      this.send(emsg, body, [ [ 10, "q", id ], ...hdr ]);
+    });
+  },
+  async service(method, body) {
+    const r = await this.job(this.EMSG.ServiceMethodCallFromClientNonAuthed, body, [ [ 12, "s", method ] ]);
+    const er = this.pb.num(r.hdr, 13, 2);
+    const known = {
+      5: "Wrong account name or password",
+      65: "That Steam Guard code is wrong",
+      84: "Too many sign-in attempts: wait a while and try again",
+      88: "That Steam Guard code is wrong",
+      18: "No Steam account by that name"
+    };
+    if (er !== 1) throw new Error(known[er] || this.pb.str(r.hdr, 14) || "Steam error " + er);
+    return r.body;
+  },
+  async onPacket(p) {
+    const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+    const raw = dv.getUint32(0, true), emsg = raw & 2147483647;
+    if (!(raw & 2147483648)) return;
+    // every message a client gets on a WebSocket CM is protobuf
+    const hl = dv.getUint32(4, true);
+    const hdr = this.pb.dec(p.subarray(8, 8 + hl)), body = p.subarray(8 + hl);
+    if (emsg === this.EMSG.Multi) {
+      await this.onMulti(this.pb.dec(body));
+      return;
+    }
+    this.onMessage(emsg, hdr, body);
+  },
+  async onMulti(m) {
+    let b = this.pb.bytes(m, 2);
+    if (this.pb.num(m, 1)) b = new Uint8Array(await new Response(new Blob([ b ]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    for (let o = 0; o + 4 <= b.length; ) {
+      const n = b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24;
+      await this.onPacket(b.slice(o + 4, o + 4 + n));
+      o += 4 + n;
+    }
+  },
+  onMessage(emsg, hdr, body) {
+    const s = this.get(), E = this.EMSG, pb = this.pb;
+    const target = pb.big(hdr, 11);
+    if (target && s.jobs.has(target)) {
+      const j = s.jobs.get(target);
+      s.jobs.delete(target);
+      clearTimeout(j.t);
+      j.resolve({
+        emsg,
+        hdr,
+        body: pb.dec(body)
+      });
+      return;
+    }
+    const m = pb.dec(body);
+    switch (emsg) {
+     case E.ClientLogOnResponse:
+      {
+        const er = pb.num(m, 1, 2);
+        if (s.onLogon) s.onLogon(er, hdr, m);
+        break;
+      }
+
+     case E.ClientLoggedOff:
+      this.log("signed out by Steam (result " + pb.num(m, 1) + ")");
+      s.state = -1;
+      break;
+
+     case E.ClientAccountInfo:
+      s.name = pb.str(m, 1) || s.name;
+      break;
+
+     case E.ClientGameConnectTokens:
+      {
+        for (const t of pb.all(m, 2)) s.tokens.push(t.slice());
+        const keep = pb.num(m, 1, 10);
+        while (s.tokens.length > keep) s.tokens.shift();
+        break;
+      }
+
+     case E.ClientCMList:
+      {
+        const ws = pb.all(m, 6).map(v => (new TextDecoder).decode(v)).filter(Boolean);
+        if (ws.length) try {
+          localStorage.setItem("uew_steam_cms", JSON.stringify(ws.slice(0, 12)));
+        } catch (e) {}
+        // TCP CMs: IPv4 addresses (host order) and ports, each list plain or packed
+        const nums = n => pb.all(m, n).flatMap(v => {
+          if (!(v instanceof Uint8Array)) return [ Number(v) ];
+          const o = [];
+          let p = 0;
+          while (p < v.length) {
+            let r = 0, sh = 0, c;
+            do {
+              c = v[p++];
+              r += (c & 127) * 2 ** sh;
+              sh += 7;
+            } while (c & 128);
+            o.push(r);
+          }
+          return o;
+        });
+        const ips = nums(1), ports = nums(2);
+        const tcp = ips.map((a, i) => `${a >>> 24}.${a >>> 16 & 255}.${a >>> 8 & 255}.${a & 255}:${ports[i] || 27017}`);
+        if (tcp.length) try {
+          localStorage.setItem("uew_steam_cms_tcp", JSON.stringify(tcp.slice(0, 12)));
+        } catch (e) {}
+        break;
+      }
+
+     case E.ClientAuthListAck:
+      for (const c of pb.all(m, 1)) {
+        const w = s.acks.get(Number(c));
+        if (w) w();
+        s.acked.add(Number(c));
+      }
+      break;
+    }
+  },
+  rsa(modHex, expHex, text) {
+    const n = BigInt("0x" + modHex), e = BigInt("0x" + expHex);
+    const k = modHex.length / 2, msg = (new TextEncoder).encode(text);
+    const em = new Uint8Array(k);
+    em[1] = 2;
+    const ps = k - 3 - msg.length;
+    const rnd = crypto.getRandomValues(new Uint8Array(ps));
+    for (let i = 0; i < ps; i++) em[2 + i] = rnd[i] || 1;
+    em.set(msg, k - msg.length);
+    let m = 0n;
+    for (const b of em) m = m << 8n | BigInt(b);
+    let r = 1n, base = m % n, x = e;
+    while (x > 0n) {
+      if (x & 1n) r = r * base % n;
+      base = base * base % n;
+      x >>= 1n;
+    }
+    const out = new Uint8Array(k);
+    for (let i = k - 1; i >= 0; i--) {
+      out[i] = Number(r & 255n);
+      r >>= 8n;
+    }
+    return btoa(String.fromCharCode(...out));
+  },
+  device() {
+    return this.pb.enc([ [ 1, "s", "UEWASM (browser)" ], [ 2, "v", 1 ], [ 3, "v", 20 ] ]);
+  },
+  async signInWithPassword(account, password, ui) {
+    const pb = this.pb;
+    const key = await this.service("Authentication.GetPasswordRSAPublicKey#1", pb.enc([ [ 1, "s", account ] ]));
+    const enc = this.rsa(pb.str(key, 1), pb.str(key, 2), password);
+    const r = await this.service("Authentication.BeginAuthSessionViaCredentials#1", pb.enc([ [ 1, "s", "UEWASM (browser)" ], [ 2, "s", account ], [ 3, "s", enc ], [ 4, "v", pb.big(key, 3) ], [ 5, "b", true ], [ 6, "v", 1 ], [ 7, "v", 1 ], [ 8, "s", "Client" ], [ 9, "m", this.device() ] ]));
+    const client = pb.big(r, 1), request = pb.bytes(r, 2), steamid = pb.big(r, 5), interval = 2e3;
+    const kinds = pb.all(r, 4).map(c => pb.num(pb.dec(c), 1));
+    // 2 email code, 3 authenticator code, 4 approve in the mobile app, 5 email link
+    const codeKind = kinds.includes(3) ? 3 : kinds.includes(2) ? 2 : 0;
+    ui.guard(kinds, codeKind ? async code => {
+      await this.service("Authentication.UpdateAuthSessionWithSteamGuardCode#1", pb.enc([ [ 1, "v", client ], [ 2, "q", steamid ], [ 3, "s", code ], [ 4, "v", codeKind ] ]));
+    } : null);
+    for (let tries = 0; tries < 300; tries++) {
+      await new Promise(res => setTimeout(res, interval));
+      const p = await this.service("Authentication.PollAuthSessionStatus#1", pb.enc([ [ 1, "v", client ], [ 2, "y", request ] ]));
+      const refresh = pb.str(p, 3);
+      if (refresh) return {
+        account: pb.str(p, 6) || account,
+        refresh
+      };
+    }
+    throw new Error("sign-in timed out");
+  },
+  async signInWithQR(ui, stop) {
+    const pb = this.pb, sleep = ms => new Promise(r => setTimeout(r, ms));
+    for (let sessions = 0; !stop.done && sessions < 20; sessions++) {
+      let r;
+      try {
+        r = await this.service("Authentication.BeginAuthSessionViaQR#1", pb.enc([ [ 1, "s", "UEWASM (browser)" ], [ 2, "v", 1 ], [ 3, "m", this.device() ], [ 4, "s", "Client" ] ]));
+      } catch (e) {
+        ui.qrSay("QR sign-in isn't available: " + e.message);
+        return null;
+      }
+      let client = pb.big(r, 1);
+      const request = pb.bytes(r, 3), iv = r.get(4) ? new Float32Array(Int32Array.of(r.get(4)[0]).buffer)[0] : 0;
+      ui.qr(pb.str(r, 2));
+      ui.qrSay("Scan with the Steam Mobile App");
+      for (;;) {
+        await sleep(iv > 0 ? iv * 1e3 : 5e3);
+        if (stop.done) return null;
+        let p;
+        try {
+          p = await this.service("Authentication.PollAuthSessionStatus#1", pb.enc([ [ 1, "v", client ], [ 2, "y", request ] ]));
+        } catch (e) {
+          break;
+        }
+        // the code expired: start a new one
+        if (pb.big(p, 1)) client = pb.big(p, 1);
+        if (pb.str(p, 2)) ui.qr(pb.str(p, 2));
+        if (pb.num(p, 5)) ui.qrSay("Approve the sign-in on your phone");
+        const refresh = pb.str(p, 3);
+        if (refresh) return {
+          account: pb.str(p, 6),
+          refresh
+        };
+      }
+    }
+    return null;
+  },
+  qrCode(text) {
+    const data = Array.from((new TextEncoder).encode(text));
+    const ECC = [ 0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26 ], BLOCKS = [ 0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5 ];
+    const raw = v => {
+      let r = (16 * v + 128) * v + 64;
+      if (v >= 2) {
+        const a = Math.floor(v / 7) + 2;
+        r -= (25 * a - 10) * a - 55;
+        if (v >= 7) r -= 36;
+      }
+      return r;
+    };
+    const cap = v => Math.floor(raw(v) / 8) - ECC[v] * BLOCKS[v];
+    let ver = 1;
+    while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + 8 * data.length > cap(ver) * 8) ver++;
+    if (ver > 10) throw new Error("QR text too long");
+    // bits: byte mode, length, data, terminator, padding
+    const bits = [], put = (v, n) => {
+      for (let i = n - 1; i >= 0; i--) bits.push(v >>> i & 1);
+    };
+    put(4, 4);
+    put(data.length, ver < 10 ? 8 : 16);
+    for (const b of data) put(b, 8);
+    const cw = cap(ver);
+    put(0, Math.min(4, cw * 8 - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 236; bits.length < cw * 8; pad ^= 236 ^ 17) put(pad, 8);
+    const bytes = [];
+    for (let i = 0; i < bits.length; i += 8) bytes.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+    // Reed-Solomon over GF(256), split into blocks and interleaved
+    const mul = (x, y) => {
+      let z = 0;
+      for (let i = 7; i >= 0; i--) {
+        z = z << 1 ^ (z >>> 7) * 285;
+        z ^= (y >>> i & 1) * x;
+      }
+      return z;
+    };
+    const deg = ECC[ver], div = new Array(deg).fill(0);
+    div[deg - 1] = 1;
+    for (let i = 0, root = 1; i < deg; i++, root = mul(root, 2)) for (let j = 0; j < deg; j++) {
+      div[j] = mul(div[j], root);
+      if (j + 1 < deg) div[j] ^= div[j + 1];
+    }
+    const rem = d => {
+      const r = new Array(deg).fill(0);
+      for (const b of d) {
+        const f = b ^ r.shift();
+        r.push(0);
+        for (let i = 0; i < deg; i++) r[i] ^= mul(div[i], f);
+      }
+      return r;
+    };
+    const nb = BLOCKS[ver], total = Math.floor(raw(ver) / 8), nshort = nb - total % nb, slen = Math.floor(total / nb);
+    const blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const d = bytes.slice(k, k + slen - deg + (i < nshort ? 0 : 1));
+      k += d.length;
+      const e = rem(d);
+      if (i < nshort) d.push(0);
+      blocks.push(d.concat(e));
+    }
+    const words = [];
+    for (let i = 0; i < blocks[0].length; i++) for (let j = 0; j < nb; j++) if (i !== slen - deg || j >= nshort) words.push(blocks[j][i]);
+    // function patterns
+    const n = ver * 4 + 17, mod = new Uint8Array(n * n), fn = new Uint8Array(n * n);
+    const set = (x, y, d) => {
+      mod[y * n + x] = d ? 1 : 0;
+      fn[y * n + x] = 1;
+    };
+    for (let i = 0; i < n; i++) {
+      set(6, i, i % 2 === 0);
+      set(i, 6, i % 2 === 0);
+    }
+    for (const [cx, cy] of [ [ 3, 3 ], [ n - 4, 3 ], [ 3, n - 4 ] ]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (x >= 0 && x < n && y >= 0 && y < n) set(x, y, d !== 2 && d !== 4);
+    }
+    if (ver > 1) {
+      const na = Math.floor(ver / 7) + 2, step = Math.ceil((ver * 4 + 4) / (na * 2 - 2)) * 2, pos = [ 6 ];
+      for (let p = n - 7; pos.length < na; p -= step) pos.splice(1, 0, p);
+      for (let i = 0; i < na; i++) for (let j = 0; j < na; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const format = mask => {
+      const d = mask;
+      // level M is 00
+      let r = d;
+      for (let i = 0; i < 10; i++) r = r << 1 ^ (r >>> 9) * 1335;
+      const b = (d << 10 | r) ^ 21522, bit = i => (b >>> i & 1) === 1;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+      set(8, 7, bit(6));
+      set(8, 8, bit(7));
+      set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(n - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, n - 15 + i, bit(i));
+      set(8, n - 8, true);
+    };
+    format(0);
+    if (ver >= 7) {
+      let r = ver;
+      for (let i = 0; i < 12; i++) r = r << 1 ^ (r >>> 11) * 7973;
+      const b = ver << 12 | r;
+      for (let i = 0; i < 18; i++) {
+        const d = (b >>> i & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3);
+        set(a, c, d);
+        set(c, a, d);
+      }
+    }
+    // data, in the zigzag column pairs
+    for (let right = n - 1, i = 0; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < n; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = (right + 1 & 2) === 0 ? n - 1 - v : v;
+        if (!fn[y * n + x] && i < words.length * 8) {
+          mod[y * n + x] = words[i >>> 3] >>> 7 - (i & 7) & 1;
+          i++;
+        }
+      }
+    }
+    // the mask with the lowest penalty
+    const masks = [ (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => x * y % 2 + x * y % 3 === 0, (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0 ];
+    const apply = k => {
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!fn[y * n + x] && masks[k](x, y)) mod[y * n + x] ^= 1;
+    };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      const at = (x, y) => x >= 0 && x < n && y >= 0 && y < n ? mod[y * n + x] : 0;
+      for (let pass = 0; pass < 2; pass++) for (let a = 0; a < n; a++) {
+        let run = 1;
+        for (let b = 1; b <= n; b++) {
+          const cur = b < n ? (pass ? at(a, b) : at(b, a)) : -1, prev = pass ? at(a, b - 1) : at(b - 1, a);
+          if (cur === prev) run++; else {
+            if (run >= 5) p += run - 2;
+            run = 1;
+          }
+        }
+        for (let b = -4; b < n; b++) {
+          // finder-like 1:1:3:1:1 with 4 light modules on one side
+          const g = k => pass ? at(a, b + k) : at(b + k, a);
+          const core = g(4) && !g(5) && g(6) && g(7) && g(8) && !g(9) && g(10);
+          if (core && ((!g(0) && !g(1) && !g(2) && !g(3)) || (!g(11) && !g(12) && !g(13) && !g(14)))) p += 40;
+        }
+      }
+      for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) {
+        const c = mod[y * n + x];
+        if (c === mod[y * n + x + 1] && c === mod[(y + 1) * n + x] && c === mod[(y + 1) * n + x + 1]) p += 3;
+      }
+      for (const c of mod) dark += c;
+      return p + Math.floor(Math.abs(dark * 20 - n * n * 10) / (n * n)) * 10;
+    };
+    let best = 0, bestP = Infinity;
+    for (let k = 0; k < 8; k++) {
+      apply(k);
+      format(k);
+      const q = penalty();
+      if (q < bestP) {
+        bestP = q;
+        best = k;
+      }
+      apply(k);
+    }
+    apply(best);
+    format(best);
+    return {
+      n,
+      dark: (x, y) => mod[y * n + x] === 1
+    };
+  },
+  machineId() {
+    // binary KeyValues: MessageObject { BB3, FF2, 3B3 } hex strings, stable for this browser
+    let key = "uewasm";
+    try {
+      key = localStorage.getItem("uew_webworks_device") || key;
+    } catch (e) {}
+    const hex = s => Array.from((new TextEncoder).encode(s)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 40).padEnd(40, "0");
+    const parts = [ 0, ...(new TextEncoder).encode("MessageObject"), 0 ];
+    for (const [k, v] of [ [ "BB3", hex(key + "b") ], [ "FF2", hex(key + "f") ], [ "3B3", hex(key + "3") ] ]) parts.push(1, ...(new TextEncoder).encode(k), 0, ...(new TextEncoder).encode(v), 0);
+    parts.push(8, 8);
+    return Uint8Array.from(parts);
+  },
+  logon(account, refresh) {
+    const s = this.get(), pb = this.pb;
+    return new Promise((resolve, reject) => {
+      s.onLogon = (er, hdr, m) => {
+        s.onLogon = null;
+        if (er !== 1) {
+          reject(new Error("Steam refused the sign-in (result " + er + ")"));
+          return;
+        }
+        s.steamid = pb.big(hdr, 1);
+        s.session = pb.num(hdr, 2);
+        const beat = pb.num(m, 3, 9);
+        clearInterval(s.heartbeat);
+        s.heartbeat = setInterval(() => this.send(this.EMSG.ClientHeartBeat, pb.enc([ [ 1, "b", false ] ])), beat * 1e3);
+        resolve();
+      };
+      this.send(this.EMSG.ClientLogon, pb.enc([ [ 1, "v", this.PROTOCOL ], [ 3, "v", 0 ], [ 5, "v", 1771 ], [ 6, "s", "english" ], [ 7, "v", 20 ], [ 8, "b", true ], [ 30, "y", this.machineId() ], [ 50, "s", account ], [ 96, "s", "UEWASM (browser)" ], [ 102, "b", true ], [ 108, "s", refresh ] ]));
+      setTimeout(() => {
+        if (s.onLogon) {
+          s.onLogon = null;
+          reject(new Error("Steam did not answer the sign-in"));
+        }
+      }, 2e4);
+    });
+  },
+  dialog() {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#000b;font:14px system-ui,sans-serif;color:#dfe3e6";
+    box.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;background:#1b2838;padding:22px 24px;border-radius:8px;max-width:calc(100vw - 32px);box-sizing:border-box;box-shadow:0 8px 32px #000a">\n        <form style="width:300px;max-width:100%">\n        <div style="font-size:18px;font-weight:600;margin-bottom:4px">Sign in to Steam</div>\n        <div style="font-size:12px;color:#8f98a0;margin-bottom:14px">This game uses your Steam account. Your password goes only to Steam.</div>\n        <input name="u" placeholder="Steam account name" autocomplete="username" style="width:100%;box-sizing:border-box;margin:4px 0;padding:8px;background:#32404e;border:0;color:#fff;border-radius:3px">\n        <input name="p" type="password" placeholder="Password" autocomplete="current-password" style="width:100%;box-sizing:border-box;margin:4px 0;padding:8px;background:#32404e;border:0;color:#fff;border-radius:3px">\n        <label style="display:block;margin:8px 0;font-size:12px"><input name="r" type="checkbox" checked> Remember me in this browser</label>\n        <div data-guard style="display:none;margin:8px 0"></div>\n        <div data-msg style="min-height:18px;font-size:12px;color:#c6d4df;margin:6px 0"></div>\n        <button style="width:100%;padding:9px;border:0;border-radius:3px;background:linear-gradient(90deg,#06bfff,#2d73ff);color:#fff;font-weight:600;cursor:pointer">Sign in</button>\n        <div style="text-align:right;margin-top:8px"><a href="#" data-skip style="color:#8f98a0;font-size:12px">Play without Steam</a></div>\n        </form>\n        <div style="width:200px;text-align:center">\n          <div style="font-size:12px;font-weight:600;color:#1999ff;letter-spacing:.5px;margin:6px 0 10px">OR SIGN IN WITH QR</div>\n          <canvas data-qr width="200" height="200" style="position:static;inset:auto;display:block;margin:0 auto;aspect-ratio:auto;max-width:none;max-height:none;width:200px;height:200px;background:#fff;border-radius:6px"></canvas>\n          <div data-qrmsg style="font-size:12px;color:#8f98a0;margin-top:8px;min-height:32px">Getting a code from Steam…</div>\n        </div>\n      </div>`;
+    document.body.appendChild(box);
+    const f = box.querySelector("form"), msg = box.querySelector("[data-msg]"), guard = box.querySelector("[data-guard]");
+    const canvas = box.querySelector("[data-qr]"), qrmsg = box.querySelector("[data-qrmsg]"), self = this;
+    return {
+      box,
+      form: f,
+      say(t) {
+        msg.textContent = t;
+      },
+      qrSay(t) {
+        qrmsg.textContent = t;
+      },
+      qr(url) {
+        const q = self.qrCode(url), g = canvas.getContext("2d"), cell = Math.floor(canvas.width / (q.n + 8)), off = Math.floor((canvas.width - cell * q.n) / 2);
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.fillStyle = "#000";
+        for (let y = 0; y < q.n; y++) for (let x = 0; x < q.n; x++) if (q.dark(x, y)) g.fillRect(off + x * cell, off + y * cell, cell, cell);
+        canvas.dataset.url = url;
+      },
+      guard(kinds, submit) {
+        guard.style.display = "block";
+        const app = kinds.includes(4) ? "Approve the sign-in in the Steam Mobile App" : kinds.includes(5) ? "Open the link Steam emailed you" : "";
+        guard.innerHTML = (app ? `<div style="margin-bottom:6px">${app}${submit ? ", or enter a code:" : "."}</div>` : "") + (submit ? `<input name="g" placeholder="${kinds.includes(3) ? "Steam Guard code from the app" : "Code Steam emailed you"}" style="width:100%;box-sizing:border-box;padding:8px;background:#32404e;border:0;color:#fff;border-radius:3px">` : "");
+        f.querySelector("button").textContent = submit ? "Submit code" : "Waiting…";
+        f.onsubmit = async e => {
+          e.preventDefault();
+          const g = f.querySelector("[name=g]");
+          if (submit && g && g.value.trim()) {
+            msg.textContent = "Checking the code…";
+            try {
+              await submit(g.value.trim());
+            } catch (x) {
+              msg.textContent = String(x.message || x);
+            }
+          }
+        };
+      },
+      close() {
+        box.remove();
+      }
+    };
+  },
+  async start(appid) {
+    const s = this.get();
+    if (s.starting) return s.starting;
+    s.appid = appid;
+    return s.starting = ((async () => {
+      if (/[?&]steamlogout=1/.test(location.search)) try {
+        localStorage.removeItem("uew_steam_session");
+      } catch (e) {}
+      try {
+        await this.connect();
+      } catch (e) {
+        this.log(e.message);
+        s.state = -1;
+        return false;
+      }
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem("uew_steam_session") || "null");
+      } catch (e) {}
+      if (saved && saved.account && saved.refresh) {
+        try {
+          await this.logon(saved.account, saved.refresh);
+          return this.ready();
+        } catch (e) {
+          this.log("stored sign-in no longer works: " + e.message);
+          try {
+            localStorage.removeItem("uew_steam_session");
+          } catch (x) {}
+          await this.connect().catch(() => {});
+        }
+      }
+      for (;;) {
+        const ui = this.dialog(), stop = {
+          done: false
+        };
+        const r = await new Promise(resolve => {
+          this.signInWithQR(ui, stop).then(t => {
+            if (t) resolve({
+              ...t,
+              keep: ui.form.r.checked
+            });
+          }, e => ui.qrSay(String(e.message || e)));
+          ui.box.querySelector("[data-skip]").onclick = e => {
+            e.preventDefault();
+            resolve(null);
+          };
+          ui.form.onsubmit = async e => {
+            e.preventDefault();
+            const u = ui.form.u.value.trim(), p = ui.form.p.value, keep = ui.form.r.checked;
+            if (!u || !p) {
+              ui.say("Enter your account name and password");
+              return;
+            }
+            ui.say("Signing in…");
+            try {
+              const t = await this.signInWithPassword(u, p, ui);
+              resolve({
+                ...t,
+                keep
+              });
+            } catch (x) {
+              ui.say(String(x.message || x));
+            }
+          };
+        });
+        stop.done = true;
+        ui.close();
+        if (!r) {
+          this.log("playing without Steam");
+          s.state = -1;
+          return false;
+        }
+        try {
+          await this.logon(r.account, r.refresh);
+          if (r.keep) try {
+            localStorage.setItem("uew_steam_session", JSON.stringify({
+              account: r.account,
+              refresh: r.refresh
+            }));
+          } catch (e) {}
+          return this.ready();
+        } catch (e) {
+          this.log(e.message);
+          await this.connect().catch(() => {});
+        }
+      }
+    }))();
+  },
+  async ready() {
+    const s = this.get(), pb = this.pb, E = this.EMSG;
+    s.state = 1;
+    // playing the game, as the Steam client reports it
+    this.send(E.ClientGamesPlayed, pb.enc([ [ 1, "m", pb.enc([ [ 2, "q", BigInt(s.appid) ] ]) ], [ 2, "v", 20 ] ]));
+    for (let i = 0; i < 20 && !s.name; i++) await new Promise(r => setTimeout(r, 100));
+    this.log(`signed in to Steam as ${s.name || "?"} (${s.steamid})`);
+    this.ownership(s.appid).catch(e => this.log("no ownership ticket: " + e.message));
+    return true;
+  },
+  async ownership(appid) {
+    const s = this.get(), pb = this.pb;
+    if (s.owner.has(appid)) return s.owner.get(appid);
+    const r = await this.job(this.EMSG.ClientGetAppOwnershipTicket, pb.enc([ [ 1, "v", appid ] ]));
+    if (pb.num(r.body, 1, 2) !== 1) throw new Error("Steam says this account does not own app " + appid);
+    const t = pb.bytes(r.body, 3).slice();
+    s.owner.set(appid, t);
+    return t;
+  },
+  crc32(b) {
+    let c = ~0;
+    for (let i = 0; i < b.length; i++) {
+      c ^= b[i];
+      for (let k = 0; k < 8; k++) c = c >>> 1 ^ (3988292384 & -(c & 1));
+    }
+    return ~c >>> 0;
+  },
+  ticket(appid, type, identity) {
+    const s = this.get(), pb = this.pb;
+    const owner = s.owner.get(appid), token = s.tokens.shift();
+    if (!owner || !token) return null;
+    const a = new Uint8Array(4 + token.length + 28), dv = new DataView(a.buffer);
+    dv.setUint32(0, token.length, true);
+    a.set(token, 4);
+    let o = 4 + token.length;
+    dv.setUint32(o, 24, true);
+    dv.setUint32(o + 4, 1, true);
+    dv.setUint32(o + 8, type, true);
+    a.set(crypto.getRandomValues(new Uint8Array(8)), o + 12);
+    dv.setUint32(o + 20, performance.now() >>> 0, true);
+    dv.setUint32(o + 24, ++s.seq, true);
+    const crc = this.crc32(a);
+    // Steam checks a ticket against this list: a service handed it before Steam acknowledges it rejects it as invalid
+    const acked = new Promise(r => s.acks.set(crc, () => {
+      s.acks.delete(crc);
+      r(true);
+    }));
+    s.tickets.push({
+      appid,
+      crc,
+      ticket: a,
+      secret: identity ? (new TextEncoder).encode("str:" + identity + "\0") : null
+    });
+    this.sendAuthList();
+    // the ticket's own length, web API ones too: the EOS SDK refuses a ticket padded to the 2560-byte buffer size
+    // before sending it to Epic
+    const out = new Uint8Array(a.length + 4 + owner.length);
+    out.set(a);
+    new DataView(out.buffer).setUint32(a.length, owner.length, true);
+    out.set(owner, a.length + 4);
+    return {
+      crc,
+      bytes: out,
+      acked
+    };
+  },
+  sendAuthList() {
+    const s = this.get(), pb = this.pb;
+    const apps = [ ...new Set(s.tickets.map(t => t.appid)) ];
+    const fields = [ [ 1, "v", s.tokens.length ] ];
+    for (const t of s.tickets) fields.push([ 4, "m", pb.enc([ [ 4, "q", BigInt(t.appid) ], [ 6, "v", t.crc ], [ 7, "y", t.ticket ], [ 8, "y", t.secret ] ]) ]);
+    for (const a of apps) fields.push([ 5, "v", a ]);
+    this.send(this.EMSG.ClientAuthList, pb.enc(fields), [ [ 10, "q", s.nextJob++ ] ]);
+  },
+  cancel(crc) {
+    const s = this.get();
+    s.tickets = s.tickets.filter(t => t.crc !== crc);
+    this.sendAuthList();
+  },
+  async encryptedTicket(appid, userdata) {
+    const pb = this.pb;
+    const r = await this.job(this.EMSG.ClientRequestEncryptedAppTicket, pb.enc([ [ 1, "v", appid ], [ 2, "y", userdata ] ]));
+    if (pb.num(r.body, 2, 2) !== 1) throw new Error("no encrypted app ticket (result " + pb.num(r.body, 2, 2) + ")");
+    return pb.bytes(r.body, 3).slice();
+  },
+  request(fn) {
+    const s = this.get(), id = s.nextReq++, r = {
+      status: 0,
+      bytes: null,
+      crc: 0
+    };
+    s.reqs.set(id, r);
+    fn().then(v => {
+      r.bytes = v.bytes || v;
+      r.crc = v.crc || 0;
+      r.status = 1;
+    }, e => {
+      this.log(e.message);
+      r.status = 2;
+    });
+    return id;
+  }
+};
+
+function _scm_cancel(crc) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(55, 0, 1, crc);
+  uewSCM.cancel(crc >>> 0);
+}
+
+function _scm_eticket_async(appid, data, len) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(56, 0, 1, appid, data, len);
+  data >>>= 0;
+  const u = (growMemViews(), HEAPU8).slice(data, data + len);
+  return uewSCM.request(() => uewSCM.encryptedTicket(appid, u));
+}
+
+function _scm_req_free(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(57, 0, 1, id);
+  uewSCM.get().reqs.delete(id);
+}
+
+function _scm_req_status(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(58, 0, 1, id);
+  const r = uewSCM.get().reqs.get(id);
+  return r ? r.status : 2;
+}
+
+function _scm_req_take(id, buf, cap, crcp) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(59, 0, 1, id, buf, cap, crcp);
+  buf >>>= 0;
+  crcp >>>= 0;
+  const r = uewSCM.get().reqs.get(id);
+  if (!r || r.status !== 1 || !r.bytes) return 0;
+  const n = Math.min(cap, r.bytes.length);
+  if (buf) (growMemViews(), HEAPU8).set(r.bytes.subarray(0, n), buf >>> 0);
+  if (crcp) (growMemViews(), HEAPU32)[crcp >>> 2] = r.crc;
+  return r.bytes.length;
+}
+
+function _scm_start(appid) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(60, 0, 1, appid);
+  const cfg = Module.uewSteam || {};
+  const mode = new URLSearchParams(location.search).get("steam") || cfg.mode;
+  if (mode !== "account") return 0;
+  Module.uewSteamClient = uewSCM;
+  // for the debug panel and tests
+  uewSCM.start(appid);
+  return 1;
+}
+
+function _scm_state() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(61, 0, 1);
+  return uewSCM.get().state;
+}
+
+function _scm_ticket(appid, type, identity, buf, cap, crcp) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(62, 0, 1, appid, type, identity, buf, cap, crcp);
+  identity >>>= 0;
+  buf >>>= 0;
+  crcp >>>= 0;
+  const t = uewSCM.ticket(appid, type, identity ? UTF8ToString(identity) : "");
+  if (!t || t.bytes.length > cap) return 0;
+  (growMemViews(), HEAPU8).set(t.bytes, buf >>> 0);
+  if (crcp) (growMemViews(), HEAPU32)[crcp >>> 2] = t.crc;
+  return t.bytes.length;
+}
+
+function _scm_ticket_acked(crc) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(63, 0, 1, crc);
+  return uewSCM.get().acked.has(crc >>> 0) ? 1 : 0;
+}
+
+function _scm_ticket_async(appid, type, identity) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(64, 0, 1, appid, type, identity);
+  identity >>>= 0;
+  const id = identity ? UTF8ToString(identity) : "";
+  return uewSCM.request(async () => {
+    await uewSCM.ownership(appid);
+    for (let i = 0; i < 50 && !uewSCM.get().tokens.length; i++) await new Promise(r => setTimeout(r, 100));
+    const t = uewSCM.ticket(appid, type, id);
+    if (!t) throw new Error("no game connect token from Steam");
+    const ok = await Promise.race([ t.acked, new Promise(r => setTimeout(() => r(false), 5e3)) ]);
+    uewSCM.log(`web API ticket for ${id || "(no identity)"}: ${t.bytes.length} bytes, ${ok ? "registered with Steam" : "not acknowledged by Steam in 5 s"}`);
+    return t;
+  });
 }
 
 function _uew_js_frame_request(seq) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(65, 0, 1, seq);
   seq >>>= 0;
   if (!Module.uewWatchdog && typeof setInterval !== "undefined" && typeof document !== "undefined") {
     // a game that stops presenting while the page is visible: log what every thread is doing, once per stall
@@ -6694,7 +8956,7 @@ function _uew_js_frame_request(seq) {
     Module.uewFramePending = 0;
     Module.uewFrameSeq = (Module.uewFrameSeq | 0) + 1;
     // the count lives in wasm memory, so threads on every core see it
-    HEAP32[Module.uewFrameSeqPtr / 4 >>> 0] = Module.uewFrameSeq;
+    (growMemViews(), HEAP32)[Module.uewFrameSeqPtr / 4 >>> 0] = Module.uewFrameSeq;
     const w = Module.uewIdleWake;
     if (w) {
       Module.uewIdleWake = null;
@@ -6704,45 +8966,50 @@ function _uew_js_frame_request(seq) {
   (typeof requestAnimationFrame !== "undefined" ? requestAnimationFrame : setTimeout)(go);
 }
 
-/** @type {!Float64Array} */ var HEAPF64;
-
 function _uew_rf_find(path, size, mtime) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(66, 0, 1, path, size, mtime);
   path >>>= 0;
   size >>>= 0;
   mtime >>>= 0;
   const f = Module.uewFiles && Module.uewFiles.lookup(UTF8ToString(path));
   if (!f) return -2;
-  HEAPF64[size / 8 >>> 0] = f.size || 0;
-  HEAPF64[mtime / 8 >>> 0] = f.mtime || 0;
+  (growMemViews(), HEAPF64)[size / 8 >>> 0] = f.size || 0;
+  (growMemViews(), HEAPF64)[mtime / 8 >>> 0] = f.mtime || 0;
   return f.dir ? -1 : f.id;
 }
 
 function _uew_rf_list(path) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(67, 0, 1, path);
   path >>>= 0;
   const s = Module.uewFiles && Module.uewFiles.list(UTF8ToString(path));
   return s == null ? 0 : stringToNewUTF8(s);
 }
 
 function _uew_rf_read_cached(id, off, len, dst) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(68, 0, 1, id, off, len, dst);
   dst >>>= 0;
   return Module.uewFiles.readCached(id, off, len, dst);
 }
 
 function _uew_rf_ready(id, off, len) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(69, 0, 1, id, off, len);
   return Module.uewFiles.ready(id, off, len);
 }
 
 function _uew_rf_start(id, off, len) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(70, 0, 1, id, off, len);
   Module.uewFiles.start(id, off, len);
 }
 
 function _uew_vpx_available() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(71, 0, 1);
   if (typeof VideoDecoder !== "function" || typeof EncodedVideoChunk !== "function") return 0;
   if (typeof location !== "undefined" && /[?&]swvideo=1/.test(location.search)) return 0;
   return Module.uewHwVideo === false ? 0 : 1;
 }
 
 function _uew_vpx_close(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(72, 0, 1, id);
   const V = Module.uewVpx, s = V && V.s.get(id);
   if (!s) return;
   try {
@@ -6752,6 +9019,7 @@ function _uew_vpx_close(id) {
 }
 
 function _uew_vpx_decode(id, p, n, key) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(73, 0, 1, id, p, n, key);
   p >>>= 0;
   const s = Module.uewVpx.s.get(id);
   if (!s || s.err) return -1;
@@ -6767,7 +9035,7 @@ function _uew_vpx_decode(id, p, n, key) {
     s.dec.decode(new EncodedVideoChunk({
       type: key ? "key" : "delta",
       timestamp: ++s.ts,
-      data: HEAPU8.slice(p, p + n)
+      data: (growMemViews(), HEAPU8).slice(p, p + n)
     }));
     return 0;
   } catch (e) {
@@ -6777,18 +9045,20 @@ function _uew_vpx_decode(id, p, n, key) {
 }
 
 function _uew_vpx_info(id, out) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(74, 0, 1, id, out);
   out >>>= 0;
   const s = Module.uewVpx.s.get(id), f = s && s.ready[0];
   if (!f) return 0;
   out /= 4;
-  HEAP32[out >>> 0] = f.w;
-  HEAP32[out + 1 >>> 0] = f.h;
-  HEAP32[out + 2 >>> 0] = f.matrix === "bt709" ? 2 : f.matrix === "bt470bg" ? 1 : f.matrix === "smpte170m" ? 3 : f.matrix === "smpte240m" ? 4 : f.matrix.startsWith("bt2020") ? 5 : f.matrix === "rgb" ? 7 : 0;
-  HEAP32[out + 3 >>> 0] = f.full ? 1 : 0;
+  (growMemViews(), HEAP32)[out >>> 0] = f.w;
+  (growMemViews(), HEAP32)[out + 1 >>> 0] = f.h;
+  (growMemViews(), HEAP32)[out + 2 >>> 0] = f.matrix === "bt709" ? 2 : f.matrix === "bt470bg" ? 1 : f.matrix === "smpte170m" ? 3 : f.matrix === "smpte240m" ? 4 : f.matrix.startsWith("bt2020") ? 5 : f.matrix === "rgb" ? 7 : 0;
+  (growMemViews(), HEAP32)[out + 3 >>> 0] = f.full ? 1 : 0;
   return 1;
 }
 
 function _uew_vpx_open(vp9) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(75, 0, 1, vp9);
   const V = Module.uewVpx || (Module.uewVpx = {
     n: 0,
     s: new Map
@@ -6858,18 +9128,21 @@ function _uew_vpx_open(vp9) {
 }
 
 function _uew_vpx_poll(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(76, 0, 1, id);
   const s = Module.uewVpx.s.get(id);
   if (!s || s.err) return 2;
   return s.ready.length && s.ready[0].layout ? 1 : 0;
 }
 
 function _uew_vpx_take(id, y, ys, u, us, v, vs) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(77, 0, 1, id, y, ys, u, us, v, vs);
   y >>>= 0;
   u >>>= 0;
   v >>>= 0;
   const s = Module.uewVpx.s.get(id), f = s && s.ready.shift();
   if (!f) return;
-  const L = f.layout, b = f.buf, w = f.w, h = f.h, cw = (w + 1) >> 1, ch = (h + 1) >> 1, H = HEAPU8;
+  const L = f.layout, b = f.buf, w = f.w, h = f.h, cw = (w + 1) >> 1, ch = (h + 1) >> 1, H = (growMemViews(), 
+  HEAPU8);
   for (let r = 0; r < h; r++) H.set(b.subarray(L[0].offset + r * L[0].stride, L[0].offset + r * L[0].stride + w), y + r * ys);
   if (f.fmt === "I420") {
     for (let r = 0; r < ch; r++) {
@@ -6888,6 +9161,7 @@ function _uew_vpx_take(id, y, ys, u, us, v, vs) {
 }
 
 function _uewg_begin_pass(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(78, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   g.passBudget();
@@ -6968,6 +9242,7 @@ function _uewg_begin_pass(jsonPtr) {
 }
 
 function _uewg_bindgroup_bin(layoutId, group, ptr, n) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(79, 0, 1, layoutId, group, ptr, n);
   ptr >>>= 0;
   const g = Module.uewg;
   g.stat.bg++;
@@ -6985,7 +9260,8 @@ function _uewg_bindgroup_bin(layoutId, group, ptr, n) {
   const dummies = [ null, null, null, "buf", "sbuf", "stex" ];
   const entries = [];
   for (let i = 0, p = ptr / 4; i < n; i++, p += 7) {
-    const b = HEAP32[p >>> 0], kind = HEAP32[p + 1 >>> 0], id = HEAP32[p + 2 >>> 0];
+    const b = (growMemViews(), HEAP32)[p >>> 0], kind = (growMemViews(), HEAP32)[p + 1 >>> 0], id = (growMemViews(), 
+    HEAP32)[p + 2 >>> 0];
     if (kind == 0) entries.push({
       binding: b,
       resource: g.o[id]
@@ -6993,11 +9269,12 @@ function _uewg_bindgroup_bin(layoutId, group, ptr, n) {
       binding: b,
       resource: {
         buffer: g.o[id],
-        offset: HEAPU32[p + 3 >>> 0],
-        size: HEAPU32[p + 4 >>> 0]
+        offset: (growMemViews(), HEAPU32)[p + 3 >>> 0],
+        size: (growMemViews(), HEAPU32)[p + 4 >>> 0]
       }
     }); else {
-      const x = g.dummy(kind == 2 ? `${dims[HEAP32[p + 5 >>> 0]] || "2d"}:${rets[HEAP32[p + 6 >>> 0]] || "float"}` : dummies[kind]);
+      const x = g.dummy(kind == 2 ? `${dims[(growMemViews(), HEAP32)[p + 5 >>> 0]] || "2d"}:${rets[(growMemViews(), 
+      HEAP32)[p + 6 >>> 0]] || "float"}` : dummies[kind]);
       entries.push({
         binding: b,
         resource: x instanceof GPUBuffer ? {
@@ -7011,7 +9288,8 @@ function _uewg_bindgroup_bin(layoutId, group, ptr, n) {
       layout,
       entries
     });
-    if (g.capFrame) bg.__r = entries.map((e, i) => e.resource && e.resource.__tex ? e.resource.__tex.__id : e.resource && e.resource.buffer ? (HEAP32[ptr / 4 + 7 * i + 1 >>> 0] == 1 ? `b${HEAP32[ptr / 4 + 7 * i + 2 >>> 0]}@${e.resource.offset}+${e.resource.size}` : "b") : e.resource instanceof GPUSampler ? "s" : "?");
+    if (g.capFrame) bg.__r = entries.map((e, i) => e.resource && e.resource.__tex ? e.resource.__tex.__id : e.resource && e.resource.buffer ? ((growMemViews(), 
+    HEAP32)[ptr / 4 + 7 * i + 1 >>> 0] == 1 ? `b${(growMemViews(), HEAP32)[ptr / 4 + 7 * i + 2 >>> 0]}@${e.resource.offset}+${e.resource.size}` : "b") : e.resource instanceof GPUSampler ? "s" : "?");
     return g.add(bg);
   } catch (e) {
     if (g.errors++ < 40) console.log("[webgpu] bind group " + e.message);
@@ -7020,6 +9298,7 @@ function _uewg_bindgroup_bin(layoutId, group, ptr, n) {
 }
 
 function _uewg_bindgroup_create(layoutId, group, jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(80, 0, 1, layoutId, group, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   if (window.uewLogCreates > 1) console.log(`[create] bindgroup`);
@@ -7074,6 +9353,7 @@ function _uewg_bindgroup_create(layoutId, group, jsonPtr) {
 }
 
 function _uewg_buffer_copy(src, srcOff, dst, dstOff, size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(81, 0, 1, src, srcOff, dst, dstOff, size);
   const g = Module.uewg, a = g.o[src], b = g.o[dst];
   if (!a || !b) return;
   g.endPass();
@@ -7082,6 +9362,7 @@ function _uewg_buffer_copy(src, srcOff, dst, dstOff, size) {
 }
 
 function _uewg_buffer_copy_ring(ringOff, dst, dstOff, size, ringUsed) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(82, 0, 1, ringOff, dst, dstOff, size, ringUsed);
   const g = Module.uewg, b = g.o[dst];
   if (!b) return;
   g.endPass();
@@ -7093,6 +9374,7 @@ function _uewg_buffer_copy_ring(ringOff, dst, dstOff, size, ringUsed) {
 }
 
 function _uewg_buffer_create(size, usage) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(83, 0, 1, size, usage);
   const g = Module.uewg;
   let u = GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
   if (usage & 1) u |= GPUBufferUsage.VERTEX;
@@ -7112,12 +9394,13 @@ function _uewg_buffer_create(size, usage) {
 }
 
 function _uewg_buffer_write(id, offset, ptr, size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(84, 0, 1, id, offset, ptr, size);
   ptr >>>= 0;
   const g = Module.uewg, b = g.o[id];
   if (!b) return;
   const n = Math.min((size + 3) & ~3, b.size - offset);
   if (n > 0) {
-    g.queue.writeBuffer(b, offset, HEAPU8, ptr, n);
+    g.queue.writeBuffer(b, offset, (growMemViews(), HEAPU8), ptr, n);
     g.stat.write++;
     g.stat.writeBytes += n;
     g.queued(n);
@@ -7126,6 +9409,7 @@ function _uewg_buffer_write(id, offset, ptr, size) {
 }
 
 function _uewg_clear(jsonPtr, ringUsed) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(85, 0, 1, jsonPtr, ringUsed);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   g.endPass(true);
@@ -7145,6 +9429,7 @@ function _uewg_clear(jsonPtr, ringUsed) {
 }
 
 function _uewg_clear_buffer(id, off, size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(86, 0, 1, id, off, size);
   const g = Module.uewg, b = g.o[id];
   if (!b) return;
   g.endPass();
@@ -7153,6 +9438,7 @@ function _uewg_clear_buffer(id, off, size) {
 }
 
 function _uewg_compute_pipeline_create(layoutId, cs) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(87, 0, 1, layoutId, cs);
   const g = Module.uewg;
   const desc = {
     layout: g.o[layoutId].pl,
@@ -7192,6 +9478,7 @@ function _uewg_compute_pipeline_create(layoutId, cs) {
 }
 
 function _uewg_copy_buffer(src, soff, dst, doff, size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(88, 0, 1, src, soff, dst, doff, size);
   const g = Module.uewg, s = g.o[src], d = g.o[dst];
   if (!s || !d) return;
   g.endPass();
@@ -7200,6 +9487,7 @@ function _uewg_copy_buffer(src, soff, dst, doff, size) {
 }
 
 function _uewg_copy_texture(src, smip, slayer, sx, sy, sz, dst, dmip, dlayer, dx, dy, dz, w, h, d) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(89, 0, 1, src, smip, slayer, sx, sy, sz, dst, dmip, dlayer, dx, dy, dz, w, h, d);
   const g = Module.uewg;
   g.endPass();
   const isC = t => t && /^(bc|etc2|eac|astc)/.test(t.format);
@@ -7262,9 +9550,10 @@ function _uewg_copy_texture(src, smip, slayer, sx, sy, sz, dst, dmip, dlayer, dx
 }
 
 function _uewg_dispatch(p) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(90, 0, 1, p);
   p >>>= 0;
   Module.uewg.guard("dispatch", () => {
-    const g = Module.uewg, I = HEAP32;
+    const g = Module.uewg, I = (growMemViews(), HEAP32);
     let i = p / 4;
     const pipe = g.o[I[i++]];
     const cb = I[i++], ndyn = I[i++];
@@ -7280,7 +9569,7 @@ function _uewg_dispatch(p) {
       g.prof.cur.draws++;
       g.prof.cur.pipes.set(I[p / 4], 1);
     }
-    cp.setBindGroup(0, g.o[cb], HEAPU32, dyn0, ndyn);
+    cp.setBindGroup(0, g.o[cb], (growMemViews(), HEAPU32), dyn0, ndyn);
     cp.setBindGroup(1, g.o[res]);
     if (x === -1) cp.dispatchWorkgroupsIndirect(g.o[y], z); else cp.dispatchWorkgroups(x, y, z);
     cp.end();
@@ -7293,6 +9582,7 @@ function _uewg_dispatch(p) {
 }
 
 function _uewg_draw(p) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(91, 0, 1, p);
   p >>>= 0;
   try {
     const g = Module.uewg;
@@ -7306,7 +9596,7 @@ function _uewg_draw(p) {
       g.skip.nopass++;
       return;
     }
-    const I = HEAP32, F = HEAPF32;
+    const I = (growMemViews(), HEAP32), F = (growMemViews(), HEAPF32);
     let i = p / 4;
     const pipeId = I[i++], pipe = g.o[pipeId];
     if (!pipe) {
@@ -7352,13 +9642,14 @@ function _uewg_draw(p) {
     for (let k = 0; k < ngroups; k++) {
       const bg = I[i++], ndyn = I[i++];
       let same = st.bg[k] === bg && st.nd[k] === ndyn;
-      for (let d = 0; d < ndyn && same; d++) if (st.off[k * 8 + d] !== HEAPU32[i + d >>> 0]) same = false;
+      for (let d = 0; d < ndyn && same; d++) if (st.off[k * 8 + d] !== (growMemViews(), 
+      HEAPU32)[i + d >>> 0]) same = false;
       if (!same) {
         // offsets straight from the heap: no array per call
-        pass.setBindGroup(k, g.o[bg], HEAPU32, i, ndyn);
+        pass.setBindGroup(k, g.o[bg], (growMemViews(), HEAPU32), i, ndyn);
         st.bg[k] = bg;
         st.nd[k] = ndyn;
-        for (let d = 0; d < ndyn && d < 8; d++) st.off[k * 8 + d] = HEAPU32[i + d >>> 0];
+        for (let d = 0; d < ndyn && d < 8; d++) st.off[k * 8 + d] = (growMemViews(), HEAPU32)[i + d >>> 0];
       }
       i += ndyn;
     }
@@ -7416,8 +9707,8 @@ function _uewg_draw(p) {
         if (bg && bg.__sz && (g.cap.cur.draws.length < 8 || count === window.uewCaptureBufCount)) {
           let d = 0;
           for (const [b, off, size] of bg.__sz) {
-            const o = off >= 0 ? off : HEAPU32[j + 2 + d++ >>> 0];
-            cbs[`${k}:${b}`] = Array.from(HEAPF32.subarray((g.ringPtr + o) / 4 >>> 0, (g.ringPtr + o + size) / 4 >>> 0)).map(x => +x.toPrecision(5));
+            const o = off >= 0 ? off : (growMemViews(), HEAPU32)[j + 2 + d++ >>> 0];
+            cbs[`${k}:${b}`] = Array.from((growMemViews(), HEAPF32).subarray((g.ringPtr + o) / 4 >>> 0, (g.ringPtr + o + size) / 4 >>> 0)).map(x => +x.toPrecision(5));
           }
         }
         j += 2 + nd;
@@ -7521,6 +9812,7 @@ function _uewg_draw(p) {
 }
 
 function _uewg_expand_typed(srcId, dstId, first, n, fmt, bpe) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(92, 0, 1, srcId, dstId, first, n, fmt, bpe);
   const g = Module.uewg, src = g.o[srcId], dst = g.o[dstId];
   if (!src || !dst || !n) return;
   if (!g.expand) {
@@ -7570,11 +9862,13 @@ function _uewg_expand_typed(srcId, dstId, first, n, fmt, bpe) {
 }
 
 function _uewg_flush(ringUsed) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(93, 0, 1, ringUsed);
   Module.uewg.flush(ringUsed);
   Module.uewg.ringDone = 0;
 }
 
 function _uewg_gen_mips(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(94, 0, 1, id);
   Module.uewg.guard("mips", () => {
     const g = Module.uewg, t = g.o[id];
     if (!(t instanceof GPUTexture) || t.mipLevelCount < 2 || t.dimension !== "2d" || /^(bc|depth|stencil)|int$/.test(t.format)) return;
@@ -7643,9 +9937,10 @@ function _uewg_gen_mips(id) {
 }
 
 function _uewg_gs(p) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(95, 0, 1, p);
   p >>>= 0;
   Module.uewg.guard("gs", () => {
-    const g = Module.uewg, I = HEAP32, F = HEAPF32;
+    const g = Module.uewg, I = (growMemViews(), HEAP32), F = (growMemViews(), HEAPF32);
     let i = p / 4;
     const cpipe = g.o[I[i++]], wx = I[i++], wy = I[i++], nl = I[i++], cap = I[i++], args = g.o[I[i++]];
     const groups = () => {
@@ -7699,7 +9994,7 @@ function _uewg_gs(p) {
     }
     const cp = enc.beginComputePass();
     cp.setPipeline(cpipe);
-    for (let k = 0; k < 4; k++) cp.setBindGroup(k, cg[k][0], HEAPU32, cg[k][1], cg[k][2]);
+    for (let k = 0; k < 4; k++) cp.setBindGroup(k, cg[k][0], (growMemViews(), HEAPU32), cg[k][1], cg[k][2]);
     cp.dispatchWorkgroups(wx, wy);
     cp.setPipeline(g.gsFix);
     cp.setBindGroup(0, g.device.createBindGroup({
@@ -7750,7 +10045,7 @@ function _uewg_gs(p) {
         depthStencilAttachment
       });
       pass.setPipeline(rpipe);
-      for (let k = 0; k < 4; k++) pass.setBindGroup(k, rg[k][0], HEAPU32, rg[k][1], rg[k][2]);
+      for (let k = 0; k < 4; k++) pass.setBindGroup(k, rg[k][0], (growMemViews(), HEAPU32), rg[k][1], rg[k][2]);
       pass.setViewport(vp[0], vp[1], vp[2], vp[3], vp[4], vp[5]);
       pass.setScissorRect(sc[0], sc[1], sc[2], sc[3]);
       pass.setStencilReference(sref);
@@ -7767,6 +10062,7 @@ function _uewg_gs(p) {
 }
 
 function _uewg_has_feature(name) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(96, 0, 1, name);
   name >>>= 0;
   return Module.uewg.features.has(UTF8ToString(name)) ? 1 : 0;
 }
@@ -8013,10 +10309,11 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
   // ring data written since the last upload
   g.flush = used => {
     g.endPass();
-    if (!used && Module.uewRingUsedPtr) used = HEAPU32[Module.uewRingUsedPtr / 4 >>> 0];
+    if (!used && Module.uewRingUsedPtr) used = (growMemViews(), HEAPU32)[Module.uewRingUsedPtr / 4 >>> 0];
     used = (used + 3) & ~3;
     if (used < g.ringDone) g.ringDone = 0;
-    if (used > g.ringDone) g.queue.writeBuffer(g.ring, g.ringDone, HEAPU8, g.ringPtr + g.ringDone, used - g.ringDone);
+    if (used > g.ringDone) g.queue.writeBuffer(g.ring, g.ringDone, (growMemViews(), 
+    HEAPU8), g.ringPtr + g.ringDone, used - g.ringDone);
     g.ringDone = used;
     if (g.enc) {
       g.queue.submit([ g.enc.finish() ]);
@@ -8591,6 +10888,7 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
 _uewg_init.isAsync = true;
 
 function _uewg_layout_create(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(97, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   const groups = JSON.parse(UTF8ToString(jsonPtr));
@@ -8606,19 +10904,23 @@ function _uewg_layout_create(jsonPtr) {
 }
 
 function _uewg_max_dynamic_ubo() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(98, 0, 1);
   return Module.uewg.device.limits.maxDynamicUniformBuffersPerPipelineLayout;
 }
 
 function _uewg_max_storage() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(99, 0, 1);
   return Module.uewg.device.limits.maxStorageBuffersPerShaderStage;
 }
 
 function _uewg_pipe_ready(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(100, 0, 1, id);
   const g = Module.uewg;
   return g.skipPending || !g.pending.has(id) ? 1 : 0;
 }
 
 function _uewg_present(view, ringUsed) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(101, 0, 1, view, ringUsed);
   const g = Module.uewg;
   Module.uewPresents = (Module.uewPresents || 0) + 1;
   if (g.prof) g.prof.frameEnd();
@@ -8764,23 +11066,27 @@ function _uewg_present(view, ringUsed) {
 }
 
 function _uewg_readback_done(n) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(102, 0, 1, n);
   const t = Module.uewg.rb && Module.uewg.rb.get(n);
   return !t || t.done ? 1 : 0;
 }
 
 function _uewg_readback_finish(n) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(103, 0, 1, n);
   const g = Module.uewg, t = g.rb && g.rb.get(n);
   if (!t) return;
   g.rb.delete(n);
   if (t.ok) {
     const data = new Uint8Array(t.tmp.getMappedRange());
-    if (!t.kind) HEAPU8.set(data.subarray(0, t.w), t.ptr >>> 0); else for (let z = 0; z < t.d; z++) for (let y = 0; y < t.rows; y++) HEAPU8.set(data.subarray((z * t.rows + y) * t.bpr, (z * t.rows + y) * t.bpr + Math.min(t.rowbytes, t.pitch)), t.ptr + z * t.slice + y * t.pitch >>> 0);
+    if (!t.kind) (growMemViews(), HEAPU8).set(data.subarray(0, t.w), t.ptr >>> 0); else for (let z = 0; z < t.d; z++) for (let y = 0; y < t.rows; y++) (growMemViews(), 
+    HEAPU8).set(data.subarray((z * t.rows + y) * t.bpr, (z * t.rows + y) * t.bpr + Math.min(t.rowbytes, t.pitch)), t.ptr + z * t.slice + y * t.pitch >>> 0);
     t.tmp.unmap();
   }
   t.tmp.destroy();
 }
 
 function _uewg_readback_latest(kind, id, mip, layer, w, h, d, ptr, pitch, slice, rowbytes, rows) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(104, 0, 1, kind, id, mip, layer, w, h, d, ptr, pitch, slice, rowbytes, rows);
   ptr >>>= 0;
   const g = Module.uewg, src = g.o[id];
   if (!src || (typeof location !== "undefined" && /[?&]syncreadback=1/.test(location.search))) return 0;
@@ -8797,7 +11103,8 @@ function _uewg_readback_latest(kind, id, mip, layer, w, h, d, ptr, pitch, slice,
   let got = 0;
   if (e.data) {
     const bpr = kind ? (rowbytes + 255) & ~255 : 0;
-    if (!kind) HEAPU8.set(e.data.subarray(0, w), ptr >>> 0); else for (let z = 0; z < d; z++) for (let y = 0; y < rows; y++) HEAPU8.set(e.data.subarray((z * rows + y) * bpr, (z * rows + y) * bpr + Math.min(rowbytes, pitch)), ptr + z * slice + y * pitch >>> 0);
+    if (!kind) (growMemViews(), HEAPU8).set(e.data.subarray(0, w), ptr >>> 0); else for (let z = 0; z < d; z++) for (let y = 0; y < rows; y++) (growMemViews(), 
+    HEAPU8).set(e.data.subarray((z * rows + y) * bpr, (z * rows + y) * bpr + Math.min(rowbytes, pitch)), ptr + z * slice + y * pitch >>> 0);
     got = 1;
   }
   if (!e.busy) {
@@ -8838,6 +11145,7 @@ function _uewg_readback_latest(kind, id, mip, layer, w, h, d, ptr, pitch, slice,
 }
 
 function _uewg_readback_start(kind, id, mip, layer, w, h, d, ptr, pitch, slice, rowbytes, rows) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(105, 0, 1, kind, id, mip, layer, w, h, d, ptr, pitch, slice, rowbytes, rows);
   ptr >>>= 0;
   const g = Module.uewg, src = g.o[id];
   if (!src) return 0;
@@ -8897,6 +11205,7 @@ function _uewg_readback_start(kind, id, mip, layer, w, h, d, ptr, pitch, slice, 
 }
 
 function _uewg_release(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(106, 0, 1, id);
   const g = Module.uewg, x = g.o[id];
   if (!x) return;
   if (x instanceof GPUBuffer || x instanceof GPUTexture) x.destroy();
@@ -8906,6 +11215,7 @@ function _uewg_release(id) {
 }
 
 function _uewg_render_pipeline_create(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(107, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   const d = JSON.parse(UTF8ToString(jsonPtr));
@@ -8963,6 +11273,7 @@ function _uewg_render_pipeline_create(jsonPtr) {
 }
 
 function _uewg_retire(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(108, 0, 1, id);
   const g = Module.uewg, x = g.o[id];
   if (!x) return;
   if (x instanceof GPUBuffer || x instanceof GPUTexture) x.destroy();
@@ -8972,21 +11283,25 @@ function _uewg_retire(id) {
 }
 
 function _uewg_ring_reset() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(109, 0, 1);
   Module.uewg.ringDone = 0;
 }
 
 function _uewg_ring_used_at(p) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(110, 0, 1, p);
   p >>>= 0;
   Module.uewRingUsedPtr = p;
 }
 
 function _uewg_sampler_create(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(111, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   return g.add(g.device.createSampler(JSON.parse(UTF8ToString(jsonPtr))));
 }
 
 function _uewg_shader_create(srcPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(112, 0, 1, srcPtr);
   srcPtr >>>= 0;
   const g = Module.uewg;
   let code = UTF8ToString(srcPtr);
@@ -9008,10 +11323,12 @@ function _uewg_shader_create(srcPtr) {
 }
 
 function _uewg_submit(ringUsed) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(113, 0, 1, ringUsed);
   Module.uewg.flush(ringUsed);
 }
 
 function _uewg_texture_copy_ring(ringOff, id, mip, x, y, z, w, h, d, bpr, rows) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(114, 0, 1, ringOff, id, mip, x, y, z, w, h, d, bpr, rows);
   const g = Module.uewg, t = g.o[id];
   if (!t) return;
   if (/^(bc|etc2|eac|astc)/.test(t.format)) {
@@ -9037,6 +11354,7 @@ function _uewg_texture_copy_ring(ringOff, id, mip, x, y, z, w, h, d, bpr, rows) 
 }
 
 function _uewg_texture_create(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(115, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   const d = JSON.parse(UTF8ToString(jsonPtr));
@@ -9064,6 +11382,7 @@ function _uewg_texture_create(jsonPtr) {
 }
 
 function _uewg_texture_write(id, mip, x, y, z, w, h, d, ptr, bpr, rows, size) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(116, 0, 1, id, mip, x, y, z, w, h, d, ptr, bpr, rows, size);
   ptr >>>= 0;
   const g = Module.uewg, t = g.o[id];
   if (!t) return;
@@ -9079,7 +11398,7 @@ function _uewg_texture_write(id, mip, x, y, z, w, h, d, ptr, bpr, rows, size) {
       texture: t,
       mipLevel: mip,
       origin: [ x, y, z ]
-    }, HEAPU8, {
+    }, (growMemViews(), HEAPU8), {
       offset: ptr,
       bytesPerRow: bpr,
       rowsPerImage: rows
@@ -9091,6 +11410,7 @@ function _uewg_texture_write(id, mip, x, y, z, w, h, d, ptr, bpr, rows, size) {
 }
 
 function _uewg_timestamp() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(117, 0, 1);
   const g = Module.uewg;
   const t = g.tsNext = (g.tsNext || 0) + 1;
   (g.ts || (g.ts = new Map)).set(t, -1);
@@ -9106,18 +11426,20 @@ function _uewg_timestamp() {
 }
 
 function _uewg_timestamp_get(t, out) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(118, 0, 1, t, out);
   out >>>= 0;
   const g = Module.uewg, v = g.ts ? g.ts.get(t) : undefined;
   if (v === undefined) {
-    HEAPF64[out / 8 >>> 0] = performance.now();
+    (growMemViews(), HEAPF64)[out / 8 >>> 0] = performance.now();
     return 1;
   }
   if (v < 0) return 0;
-  HEAPF64[out / 8 >>> 0] = v;
+  (growMemViews(), HEAPF64)[out / 8 >>> 0] = v;
   return 1;
 }
 
 function _uewg_view_create(jsonPtr) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(119, 0, 1, jsonPtr);
   jsonPtr >>>= 0;
   const g = Module.uewg;
   const d = JSON.parse(UTF8ToString(jsonPtr));
@@ -9148,16 +11470,19 @@ function _uewg_view_create(jsonPtr) {
 }
 
 function _web_canvas_h() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(120, 0, 1);
   const c = Module.canvas || (typeof document !== "undefined" && document.getElementById("canvas"));
   return c ? c.height : 720;
 }
 
 function _web_canvas_w() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(121, 0, 1);
   const c = Module.canvas || (typeof document !== "undefined" && document.getElementById("canvas"));
   return c ? c.width : 1280;
 }
 
 function _web_input_init() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(122, 0, 1);
   if (Module.uewInput) return;
   const q = Module.uewInput = [];
   const canvas = Module.canvas || (typeof document !== "undefined" && document.getElementById("canvas"));
@@ -9205,13 +11530,12 @@ function _web_input_init() {
     if (/^Numpad[0-9]$/.test(e.code)) return 96 + parseInt(e.code.slice(6));
     return 0;
   };
-  const generic = k => k === 160 || k === 161 ? 16 : k === 162 || k === 163 ? 17 : k === 164 || k === 165 ? 18 : 0;
+  // one event per physical key (the specific left/right modifier VK). The runtime also updates the generic
+  // VK_SHIFT/VK_CONTROL/VK_MENU state, so games that query those keep working without seeing two key presses.
   const key = down => e => {
     const k = vk(e);
     if (!k) return;
     e.preventDefault();
-    const g = generic(k);
-    if (g) q.push([ down ? 1 : 2, g, 0, 0, 0 ]);
     q.push([ down ? 1 : 2, k, 0, 0, 0 ]);
     if (down && e.key.length === 1) q.push([ 3, e.key.codePointAt(0), 0, 0, 0 ]);
   };
@@ -9252,96 +11576,646 @@ function _web_input_init() {
 }
 
 function _web_next_event(out) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(123, 0, 1, out);
   out >>>= 0;
   const q = Module.uewInput;
   if (!q || !q.length) return 0;
   const e = q.shift();
-  for (let i = 0; i < 5; i++) HEAP32[out / 4 + i >>> 0] = e[i];
+  for (let i = 0; i < 5; i++) (growMemViews(), HEAP32)[out / 4 + i >>> 0] = e[i];
   return 1;
 }
 
 function _web_trace_filter() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(124, 0, 1);
   const s = (typeof window !== "undefined" && window.uewTraceOnly) || "";
   return stringToNewUTF8(s ? "," + s + "," : "");
 }
 
-var handleException = e => {
-  // Certain exception types we do not treat as errors since they are used for
-  // internal control flow.
-  // 1. ExitStatus, which is thrown by exit()
-  // 2. "unwind", which is thrown by emscripten_unwind_to_js_event_loop() and others
-  //    that wish to return to JS event loop.
-  if (e instanceof ExitStatus || e == "unwind") {
-    return EXITSTATUS;
+var uewWW = {
+  w: null,
+  get() {
+    if (this.w) return this.w;
+    const cfg = Module.uewSteam || {};
+    const q = new URLSearchParams(location.search);
+    let url = (q.get("webworks") || (cfg.relay ? location.origin : cfg.url) || "http://localhost:3000").trim().replace(/\/+$/, "").replace(/\/api(\/.*)?$/i, "");
+    const mode = q.get("steam") || cfg.mode || "webworks";
+    this.w = {
+      mode,
+      url,
+      api: url + "/api",
+      state: mode === "webworks" || mode === "account" ? 0 : -1,
+      me: "0",
+      name: "Player",
+      token: "",
+      lobbies: new Map,
+      names: new Map,
+      events: [],
+      reqs: new Map,
+      nextReq: 1,
+      packets: new Map,
+      peers: new Set,
+      chats: new Map,
+      ws: null,
+      wsQueue: []
+    };
+    return this.w;
+  },
+  put(s, buf, cap) {
+    if (!buf || cap <= 0) return lengthBytesUTF8(s);
+    stringToUTF8(s, buf, cap);
+    return Math.min(lengthBytesUTF8(s), cap - 1);
+  },
+  lobby(w, id) {
+    let l = w.lobbies.get(id);
+    if (!l) {
+      l = {
+        id,
+        ownerId: "0",
+        maxMembers: 0,
+        members: [],
+        data: {},
+        memberData: {},
+        joinable: true
+      };
+      w.lobbies.set(id, l);
+    }
+    return l;
+  },
+  absorb(w, s) {
+    if (!s || !s.id) return null;
+    const l = this.lobby(w, String(s.id));
+    l.ownerId = String(s.ownerId || l.ownerId);
+    l.maxMembers = s.maxMembers || l.maxMembers;
+    if (s.data) l.data = Object.assign({}, s.data);
+    if (Array.isArray(s.members) && (s.members.length || !s.remote)) {
+      l.members = s.members.map(m => String(m.steamId));
+      for (const m of s.members) if (m.name) w.names.set(String(m.steamId), m.name);
+    }
+    if (s.memberData) l.memberData = JSON.parse(JSON.stringify(s.memberData));
+    if (typeof s.joinable === "boolean") l.joinable = s.joinable;
+    l.memberCount = s.memberCount != null ? s.memberCount : l.members.length;
+    return l;
+  },
+  async call(w, method, path, body) {
+    const opt = {
+      method,
+      headers: {
+        "X-Webworks-Session": w.token
+      }
+    };
+    if (body !== undefined) {
+      opt.headers["Content-Type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    const r = await fetch(w.api + path, opt);
+    let j = null;
+    try {
+      j = await r.json();
+    } catch (e) {}
+    if (!r.ok) throw new Error((j && j.error) || ("HTTP " + r.status));
+    return j || {};
+  },
+  request(w, fn) {
+    const id = w.nextReq++;
+    const r = {
+      status: 0,
+      result: null
+    };
+    w.reqs.set(id, r);
+    if (w.state !== 1) {
+      r.status = 2;
+      r.error = "no WebWorks server";
+      return id;
+    }
+    fn().then(v => {
+      r.result = v;
+      r.status = 1;
+    }, e => {
+      r.error = String(e && e.message || e);
+      r.status = 2;
+      console.log("[webworks] " + r.error);
+    });
+    return id;
+  },
+  fire(w, method, path, body) {
+    if (w.state !== 1) return;
+    this.call(w, method, path, body).catch(e => console.log("[webworks] " + path + ": " + (e && e.message || e)));
+  },
+  send(w, msg) {
+    const s = JSON.stringify(msg);
+    if (w.ws && w.ws.readyState === 1) w.ws.send(s); else w.wsQueue.push(s);
+  },
+  connect(w) {
+    const ws = new WebSocket(w.url.replace(/^http/i, "ws") + "/realtime?session=" + encodeURIComponent(w.token));
+    w.ws = ws;
+    ws.onopen = () => {
+      for (const s of w.wsQueue.splice(0)) ws.send(s);
+    };
+    ws.onmessage = e => {
+      try {
+        this.onMessage(w, JSON.parse(e.data));
+      } catch (x) {
+        console.log("[webworks] bad message: " + x);
+      }
+    };
+    ws.onclose = () => {
+      if (w.state === 1) setTimeout(() => this.connect(w), 2e3);
+    };
+  },
+  onMessage(w, m) {
+    const id = m.lobbyId != null ? String(m.lobbyId) : "";
+    const who = m.steamId != null ? String(m.steamId) : (m.from != null ? String(m.from) : "0");
+    if (m.name && who !== "0") w.names.set(who, m.name);
+    switch (m.type) {
+     case "LobbyMemberJoined":
+      {
+        const l = this.lobby(w, id);
+        if (!l.members.includes(who)) l.members.push(who);
+        w.events.push([ 1, id, who ]);
+        break;
+      }
+
+     case "LobbyMemberLeave":
+     case "LobbyMemberDisconnected":
+     case "LobbyMemberKicked":
+      {
+        const l = this.lobby(w, id);
+        l.members = l.members.filter(x => x !== who);
+        delete l.memberData[who];
+        if (m.ownerId) l.ownerId = String(m.ownerId);
+        w.events.push([ 2, id, who, m.type === "LobbyMemberLeave" ? "2" : m.type === "LobbyMemberKicked" ? "8" : "4" ]);
+        break;
+      }
+
+     case "LobbyDataChanged":
+      {
+        const l = this.lobby(w, id);
+        if (m.value === null || m.value === undefined) delete l.data[m.key]; else l.data[m.key] = String(m.value);
+        w.events.push([ 3, id, id ]);
+        break;
+      }
+
+     case "LobbyMemberDataChanged":
+      {
+        const l = this.lobby(w, id);
+        (l.memberData[who] = l.memberData[who] || {})[m.key] = m.value == null ? "" : String(m.value);
+        w.events.push([ 3, id, who ]);
+        break;
+      }
+
+     case "LobbyOwnerChanged":
+      this.lobby(w, id).ownerId = String(m.ownerId || who);
+      w.events.push([ 3, id, id ]);
+      break;
+
+     case "LobbyChat":
+      {
+        const bytes = Uint8Array.from(atob(m.data || ""), ch => ch.charCodeAt(0));
+        w.chats.set(id + ":" + m.chatId, {
+          who,
+          bytes,
+          type: m.entryType || 1
+        });
+        if (w.chats.size > 256) w.chats.delete(w.chats.keys().next().value);
+        w.events.push([ 5, id, who, String(m.chatId) ]);
+        break;
+      }
+
+     case "GameInvite":
+     case "LobbyInvite":
+      if (id) w.events.push([ 8, id, who ]);
+      break;
+
+     case "P2PPacket":
+      {
+        const ch = m.channel | 0;
+        const bytes = Uint8Array.from(atob(m.data || ""), x => x.charCodeAt(0));
+        if (!w.peers.has(who)) {
+          w.peers.add(who);
+          w.events.push([ 6, who ]);
+        }
+        let q = w.packets.get(ch);
+        if (!q) w.packets.set(ch, q = []);
+        q.push([ who, bytes ]);
+        if (q.length > 4096) q.shift();
+        break;
+      }
+
+     case "P2PSessionRequest":
+      if (!w.peers.has(who)) {
+        w.peers.add(who);
+        w.events.push([ 6, who ]);
+      }
+      break;
+
+     case "P2PConnectionFailed":
+      w.events.push([ 7, who, "4" ]);
+      break;
+
+     case "PeerDisconnected":
+      w.peers.delete(who);
+      w.events.push([ 7, who, "2" ]);
+      break;
+
+     case "PersonaStateChange":
+      w.events.push([ 9, who ]);
+      break;
+    }
+  },
+  deviceKey() {
+    const k = "uew_webworks_device";
+    let v = null;
+    try {
+      v = localStorage.getItem(k);
+    } catch (e) {}
+    if (!v || !/^[0-9a-f]{32}$/.test(v)) {
+      v = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+      try {
+        localStorage.setItem(k, v);
+      } catch (e) {}
+    }
+    return v;
   }
-  quit_(1, e);
 };
 
-var stackAlloc = sz => __emscripten_stack_alloc(sz);
+function _ww_chat_get(id, chat, buf, cap, who, whocap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(125, 0, 1, id, chat, buf, cap, who, whocap);
+  id >>>= 0;
+  buf >>>= 0;
+  who >>>= 0;
+  const e = uewWW.get().chats.get(UTF8ToString(id) + ":" + chat);
+  if (!e) return -1;
+  if (who) uewWW.put(e.who, who, whocap);
+  const n = Math.min(cap, e.bytes.length);
+  (growMemViews(), HEAPU8).set(e.bytes.subarray(0, n), buf >>> 0);
+  return n;
+}
+
+function _ww_chat_send(id, data, len) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(126, 0, 1, id, data, len);
+  id >>>= 0;
+  data >>>= 0;
+  const w = uewWW.get();
+  const b = (growMemViews(), HEAPU8).subarray(data >>> 0, data + len >>> 0);
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  w.ws && w.ws.readyState === 1 ? uewWW.send(w, {
+    type: "LobbyChat",
+    lobbyId: UTF8ToString(id),
+    data: btoa(s)
+  }) : uewWW.fire(w, "POST", "/Matchmaking/ChatSend", {
+    lobbyId: UTF8ToString(id),
+    data: btoa(s)
+  });
+  return 1;
+}
+
+function _ww_create_lobby(type, max) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(127, 0, 1, type, max);
+  const w = uewWW.get();
+  const vis = [ "private", "friends", "public", "invisible" ][type] || "public";
+  return uewWW.request(w, async () => {
+    const s = await uewWW.call(w, "POST", "/Matchmaking/CreateLobby", {
+      maxMembers: max,
+      visibility: vis
+    });
+    const l = uewWW.absorb(w, s);
+    if (vis !== "public") {
+      await uewWW.call(w, "POST", "/Matchmaking/LobbyVisibility", {
+        lobbyId: l.id,
+        mode: vis
+      });
+    }
+    return l.id;
+  });
+}
+
+function _ww_device(buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(128, 0, 1, buf, cap);
+  buf >>>= 0;
+  return uewWW.put(uewWW.deviceKey(), buf, cap);
+}
+
+function _ww_event(buf) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(129, 0, 1, buf);
+  buf >>>= 0;
+  const e = uewWW.get().events.shift();
+  if (!e) return 0;
+  for (let i = 1; i < 4; i++) uewWW.put(e[i] !== undefined ? String(e[i]) : "0", buf + 64 * (i - 1), 64);
+  return e[0];
+}
+
+function _ww_iface_version(family, buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(130, 0, 1, family, buf, cap);
+  family >>>= 0;
+  buf >>>= 0;
+  const f = UTF8ToString(family);
+  const norm = v => v.toLowerCase().replace(/_?interface_?(version|v)/, "").replace(/_+$/, "").replace(/\d+$/, "");
+  const v = ((Module.uewSteam || {}).versions || []).find(x => norm(x) === f) || "";
+  return uewWW.put(v, buf, cap);
+}
+
+function _ww_init(appid) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(131, 0, 1, appid);
+  const w = uewWW.get();
+  if (w.mode !== "webworks" && w.mode !== "account") return 0;
+  if (w.started) return 1;
+  w.started = true;
+  w.appId = String(appid);
+  const guest = () => {
+    const name = w.account ? w.account.name : new URLSearchParams(location.search).get("name") || undefined;
+    fetch(w.api + "/User/GuestSession", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        appId: w.appId,
+        deviceKey: uewWW.deviceKey(),
+        name,
+        steamId: w.account ? w.account.steamid : undefined
+      })
+    }).then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).then(j => {
+      w.token = j.sessionToken;
+      w.me = w.account ? w.account.steamid : String(j.steamId);
+      w.name = w.account ? w.account.name : j.name || "Player";
+      w.names.set(w.me, w.name);
+      w.state = 1;
+      console.log("[webworks] signed in to " + w.url + " as " + w.name + " (" + w.me + ")");
+      uewWW.connect(w);
+    }).catch(e => {
+      // no server: a local Steam session (the Steam account's identity, or a lasting one from the device key), so
+      // games that need a signed-in user carry on; lobbies and P2P fail as with no connection
+      if (w.account) {
+        w.me = w.account.steamid;
+        w.name = w.account.name;
+      } else {
+        const acct = parseInt(uewWW.deviceKey().slice(0, 8), 16) & 2147483647;
+        w.me = String(76561197960265728n + BigInt(acct));
+        w.name = new URLSearchParams(location.search).get("name") || "Player";
+      }
+      w.names.set(w.me, w.name);
+      w.state = 2;
+      console.log("[webworks] no server at " + w.url + " (" + (e && e.message || e) + "): local Steam session as " + w.name);
+    });
+  };
+  if (w.mode === "account") uewSCM.start(appid).then(ok => {
+    const s = uewSCM.get();
+    if (ok) w.account = {
+      steamid: String(s.steamid),
+      name: s.name || "Player"
+    };
+    guest();
+  }); else guest();
+  return 1;
+}
+
+function _ww_join_lobby(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(132, 0, 1, id);
+  id >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id);
+  return uewWW.request(w, async () => uewWW.absorb(w, await uewWW.call(w, "POST", "/Matchmaking/JoinLobby", {
+    lobbyId: s
+  })).id);
+}
+
+function _ww_lobby_get(id, member, key, buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(133, 0, 1, id, member, key, buf, cap);
+  id >>>= 0;
+  member >>>= 0;
+  key >>>= 0;
+  buf >>>= 0;
+  const w = uewWW.get(), l = w.lobbies.get(UTF8ToString(id));
+  if (!l) return -1;
+  const m = member ? UTF8ToString(member) : "", k = UTF8ToString(key);
+  const src = m ? (l.memberData[m] || {}) : l.data;
+  if (!(k in src)) return -1;
+  return uewWW.put(String(src[k]), buf, cap);
+}
+
+function _ww_lobby_int(what, id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(134, 0, 1, what, id);
+  id >>>= 0;
+  const l = uewWW.get().lobbies.get(UTF8ToString(id));
+  if (!l) return what === 3 ? 0 : 0;
+  return what === 0 ? (l.members.length || l.memberCount || 0) : what === 1 ? l.maxMembers : what === 2 ? Object.keys(l.data).length : (l.joinable ? 1 : 0);
+}
+
+function _ww_lobby_leave(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(135, 0, 1, id);
+  id >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id);
+  uewWW.fire(w, "POST", "/Matchmaking/LeaveLobby", {
+    lobbyId: s
+  });
+  w.lobbies.delete(s);
+}
+
+function _ww_lobby_list(json) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(136, 0, 1, json);
+  json >>>= 0;
+  const w = uewWW.get(), body = JSON.parse(UTF8ToString(json));
+  return uewWW.request(w, async () => (await uewWW.call(w, "POST", "/Matchmaking/LobbyList", body)).lobbies.map(s => uewWW.absorb(w, s).id));
+}
+
+function _ww_lobby_refresh(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(137, 0, 1, id);
+  id >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id);
+  uewWW.call(w, "GET", "/Matchmaking/Lobby?lobbyId=" + encodeURIComponent(s)).then(j => {
+    uewWW.absorb(w, j);
+    w.events.push([ 3, s, s ]);
+  }, () => w.events.push([ 4, s ]));
+  return 1;
+}
+
+function _ww_lobby_set(what, id, key, value) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(138, 0, 1, what, id, key, value);
+  id >>>= 0;
+  key >>>= 0;
+  value >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id), k = UTF8ToString(key), v = value ? UTF8ToString(value) : "";
+  const l = uewWW.lobby(w, s);
+  if (what === 0) {
+    l.data[k] = v;
+    uewWW.fire(w, "POST", "/Matchmaking/LobbyData", {
+      lobbyId: s,
+      key: k,
+      value: v
+    });
+  } else if (what === 1) {
+    (l.memberData[w.me] = l.memberData[w.me] || {})[k] = v;
+    uewWW.fire(w, "POST", "/Matchmaking/MemberData", {
+      lobbyId: s,
+      key: k,
+      value: v
+    });
+  } else {
+    delete l.data[k];
+    uewWW.fire(w, "DELETE", "/Matchmaking/LobbyData", {
+      lobbyId: s,
+      key: k
+    });
+  }
+}
+
+function _ww_lobby_setting(what, id, val, sval) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(139, 0, 1, what, id, val, sval);
+  id >>>= 0;
+  sval >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id), l = uewWW.lobby(w, s);
+  if (what === 0) uewWW.fire(w, "POST", "/Matchmaking/LobbyVisibility", {
+    lobbyId: s,
+    mode: [ "private", "friends", "public", "invisible" ][val] || "public"
+  }); else if (what === 1) {
+    l.joinable = !!val;
+    uewWW.fire(w, "POST", "/Matchmaking/LobbyJoinable", {
+      lobbyId: s,
+      joinable: !!val
+    });
+  } else if (what === 2) {
+    l.maxMembers = val;
+    uewWW.fire(w, "POST", "/Matchmaking/LobbyMaxMembers", {
+      lobbyId: s,
+      maxMembers: val
+    });
+  } else if (what === 3) {
+    const o = UTF8ToString(sval);
+    l.ownerId = o;
+    uewWW.fire(w, "POST", "/Matchmaking/LobbyOwner", {
+      lobbyId: s,
+      ownerId: o
+    });
+  }
+}
+
+function _ww_lobby_str(what, id, i, buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(140, 0, 1, what, id, i, buf, cap);
+  id >>>= 0;
+  buf >>>= 0;
+  const l = uewWW.get().lobbies.get(UTF8ToString(id));
+  let s = what < 2 ? "0" : "";
+  if (l) {
+    if (what === 0) s = l.ownerId; else if (what === 1) s = l.members[i] || "0"; else {
+      const k = Object.keys(l.data)[i];
+      if (k !== undefined) s = what === 2 ? k : String(l.data[k]);
+    }
+  }
+  return uewWW.put(s, buf, cap);
+}
+
+function _ww_name(id, buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(141, 0, 1, id, buf, cap);
+  id >>>= 0;
+  buf >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(id);
+  return uewWW.put(s === w.me || s === "0" ? w.name : (w.names.get(s) || ""), buf, cap);
+}
+
+function _ww_p2p_peek(channel) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(142, 0, 1, channel);
+  const q = uewWW.get().packets.get(channel);
+  return q && q.length ? q[0][1].length : -1;
+}
+
+function _ww_p2p_read(channel, buf, cap, who, whocap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(143, 0, 1, channel, buf, cap, who, whocap);
+  buf >>>= 0;
+  who >>>= 0;
+  const q = uewWW.get().packets.get(channel);
+  if (!q || !q.length) return -1;
+  const [from, bytes] = q.shift();
+  const n = Math.min(cap, bytes.length);
+  (growMemViews(), HEAPU8).set(bytes.subarray(0, n), buf >>> 0);
+  uewWW.put(from, who, whocap);
+  return n;
+}
+
+function _ww_p2p_send(to, data, len, channel) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(144, 0, 1, to, data, len, channel);
+  to >>>= 0;
+  data >>>= 0;
+  const w = uewWW.get();
+  if (w.state !== 1) return 0;
+  const b = (growMemViews(), HEAPU8).subarray(data >>> 0, data + len >>> 0);
+  let s = "";
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+  uewWW.send(w, {
+    type: "P2PPacket",
+    to: UTF8ToString(to),
+    channel,
+    data: btoa(s)
+  });
+  return 1;
+}
+
+function _ww_p2p_session(what, peer) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(145, 0, 1, what, peer);
+  peer >>>= 0;
+  const w = uewWW.get(), s = UTF8ToString(peer);
+  if (what === 0) w.peers.add(s); else w.peers.delete(s);
+  uewWW.fire(w, "POST", what === 0 ? "/Networking/AcceptSession" : "/Networking/CloseSession", {
+    peerSteamId: s
+  });
+}
+
+function _ww_presence(key, value) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(146, 0, 1, key, value);
+  key >>>= 0;
+  value >>>= 0;
+  const w = uewWW.get();
+  if (!key) {
+    uewWW.fire(w, "DELETE", "/Friends/RichPresence");
+    return;
+  }
+  uewWW.fire(w, "POST", "/Friends/RichPresence", {
+    key: UTF8ToString(key),
+    value: value ? UTF8ToString(value) : ""
+  });
+}
+
+function _ww_req_count(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(147, 0, 1, id);
+  const r = uewWW.get().reqs.get(id);
+  return r && Array.isArray(r.result) ? r.result.length : 0;
+}
+
+function _ww_req_free(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(148, 0, 1, id);
+  uewWW.get().reqs.delete(id);
+}
+
+function _ww_req_lobby(id, i, buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(149, 0, 1, id, i, buf, cap);
+  buf >>>= 0;
+  const r = uewWW.get().reqs.get(id);
+  const v = r && r.result;
+  const s = !v ? "0" : Array.isArray(v) ? (v[i] || "0") : String(v);
+  return uewWW.put(s, buf, cap);
+}
+
+function _ww_req_status(id) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(150, 0, 1, id);
+  const r = uewWW.get().reqs.get(id);
+  return r ? r.status : 2;
+}
+
+function _ww_self(buf, cap) {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(151, 0, 1, buf, cap);
+  buf >>>= 0;
+  return uewWW.put(uewWW.get().me, buf, cap);
+}
+
+function _ww_state() {
+  if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(152, 0, 1);
+  return uewWW.get().state;
+}
 
 var stringToUTF8OnStack = str => {
   var size = lengthBytesUTF8(str) + 1;
   var ret = stackAlloc(size);
   stringToUTF8(str, ret, size);
   return ret;
-};
-
-var runtimeKeepalivePop = () => {
-  runtimeKeepaliveCounter -= 1;
-};
-
-var runtimeKeepalivePush = () => {
-  runtimeKeepaliveCounter += 1;
-};
-
-var Asyncify = {
-  instrumentWasmImports(imports) {
-    var importPattern = /^(invoke_.*|__asyncjs__.*)$/;
-    for (let [x, original] of Object.entries(imports)) {
-      if (typeof original === "function") {
-        let isAsyncifyImport = original.isAsync || importPattern.test(x);
-        // Wrap async imports with a suspending WebAssembly function.
-        if (isAsyncifyImport) {
-          imports[x] = original = new WebAssembly.Suspending(original);
-        }
-      }
-    }
-  },
-  instrumentWasmExports(exports) {
-    var exportPattern = /^(uew_ctx_start|main|__main_argc_argv)$/;
-    Asyncify.asyncExports = new Set;
-    var ret = {};
-    for (let [x, original] of Object.entries(exports)) {
-      if (typeof original === "function") {
-        // Wrap all exports with a promising WebAssembly function.
-        let isAsyncifyExport = exportPattern.test(x);
-        if (isAsyncifyExport) {
-          Asyncify.asyncExports.add(original);
-          original = Asyncify.makeAsyncFunction(original);
-        }
-        ret[x] = original;
-      } else {
-        ret[x] = original;
-      }
-    }
-    return ret;
-  },
-  asyncExports: null,
-  isAsyncExport(func) {
-    return Asyncify.asyncExports?.has(func);
-  },
-  handleAsync: async startAsync => {
-    runtimeKeepalivePush();
-    try {
-      return await startAsync();
-    } finally {
-      runtimeKeepalivePop();
-    }
-  },
-  handleSleep: startAsync => Asyncify.handleAsync(() => new Promise(startAsync)),
-  makeAsyncFunction(original) {
-    return WebAssembly.promising(original);
-  }
 };
 
 var FS_createPath = (...args) => FS.createPath(...args);
@@ -9352,13 +12226,13 @@ var FS_createLazyFile = (...args) => FS.createLazyFile(...args);
 
 var FS_createDevice = (...args) => FS.createDevice(...args);
 
+var _exit = exitJS;
+
 var syscallGetVarargP = syscallGetVarargI;
 
 var findCanvasEventTarget = findEventTarget;
 
 var _emscripten_webgl_create_context = __emscripten_webgl_do_create_context;
-
-var _exit = exitJS;
 
 var _glActiveTexture = _emscripten_glActiveTexture;
 
@@ -9522,11 +12396,15 @@ var _glVertexAttribPointer = _emscripten_glVertexAttribPointer;
 
 var _glViewport = _emscripten_glViewport;
 
+PThread.init();
+
 FS.createPreloadedFile = FS_createPreloadedFile;
 
 FS.preloadFile = FS_preloadFile;
 
-FS.staticInit();
+if (!ENVIRONMENT_IS_PTHREAD) {
+  FS.staticInit();
+}
 
 for (let i = 0; i < 32; ++i) tempFixedLengthArray.push(new Array(i));
 
@@ -9548,6 +12426,9 @@ if (typeof ENVIRONMENT_IS_PTHREAD != "undefined" && ENVIRONMENT_IS_PTHREAD && ty
 // This file is included after the automatically-generated JS library code
 // but before the wasm module is created.
 {
+  // With WASM_ESM_INTEGRATION this has to happen at the top level and not
+  // delayed until processModuleArgs.
+  initMemory();
   // Begin ATMODULES hooks
   if (Module["noExitRuntime"]) noExitRuntime = Module["noExitRuntime"];
   if (Module["print"]) out = Module["print"];
@@ -9587,6 +12468,12 @@ Module["FS_createLazyFile"] = FS_createLazyFile;
 // Begin JS library exports
 // End JS library exports
 // end include: postlibrary.js
+// proxiedFunctionTable specifies the list of functions that can be called
+// either synchronously or asynchronously from other threads in postMessage()d
+// or internally queued events. This way a pthread in a Worker can synchronously
+// access e.g. the DOM on the main thread.
+var proxiedFunctionTable = [ exitOnMainThread, _proc_exit, pthreadCreateProxied, ___syscall_fcntl64, ___syscall_fstat64, ___syscall_ftruncate64, ___syscall_getdents64, ___syscall_ioctl, ___syscall_lstat64, ___syscall_mkdirat, ___syscall_newfstatat, ___syscall_openat, ___syscall_renameat, ___syscall_rmdir, ___syscall_stat64, ___syscall_unlinkat, _emscripten_force_exit, getCanvasSizeMainThread, _environ_get, _environ_sizes_get, _epic_cred, _epic_done, _epic_namespace, _epic_start, _epic_state, _fd_close, _fd_read, _fd_seek, _fd_write, _host_gamepad, _host_lock_pointer, _host_open_url, _host_page_int, _host_query_flag, _host_query_hex, _host_query_int, _host_rumble, _host_show_cursor, _inet_claims, _inet_request, _inet_take, _js_audio_open, _js_audio_queued, _js_audio_restart, _js_audio_write, _js_mic_open, _js_mic_read, _net_avail, _net_claim, _net_claim_ip, _net_close, _net_open, _net_recv, _net_recv1, _net_send, _scm_cancel, _scm_eticket_async, _scm_req_free, _scm_req_status, _scm_req_take, _scm_start, _scm_state, _scm_ticket, _scm_ticket_acked, _scm_ticket_async, _uew_js_frame_request, _uew_rf_find, _uew_rf_list, _uew_rf_read_cached, _uew_rf_ready, _uew_rf_start, _uew_vpx_available, _uew_vpx_close, _uew_vpx_decode, _uew_vpx_info, _uew_vpx_open, _uew_vpx_poll, _uew_vpx_take, _uewg_begin_pass, _uewg_bindgroup_bin, _uewg_bindgroup_create, _uewg_buffer_copy, _uewg_buffer_copy_ring, _uewg_buffer_create, _uewg_buffer_write, _uewg_clear, _uewg_clear_buffer, _uewg_compute_pipeline_create, _uewg_copy_buffer, _uewg_copy_texture, _uewg_dispatch, _uewg_draw, _uewg_expand_typed, _uewg_flush, _uewg_gen_mips, _uewg_gs, _uewg_has_feature, _uewg_layout_create, _uewg_max_dynamic_ubo, _uewg_max_storage, _uewg_pipe_ready, _uewg_present, _uewg_readback_done, _uewg_readback_finish, _uewg_readback_latest, _uewg_readback_start, _uewg_release, _uewg_render_pipeline_create, _uewg_retire, _uewg_ring_reset, _uewg_ring_used_at, _uewg_sampler_create, _uewg_shader_create, _uewg_submit, _uewg_texture_copy_ring, _uewg_texture_create, _uewg_texture_write, _uewg_timestamp, _uewg_timestamp_get, _uewg_view_create, _web_canvas_h, _web_canvas_w, _web_input_init, _web_next_event, _web_trace_filter, _ww_chat_get, _ww_chat_send, _ww_create_lobby, _ww_device, _ww_event, _ww_iface_version, _ww_init, _ww_join_lobby, _ww_lobby_get, _ww_lobby_int, _ww_lobby_leave, _ww_lobby_list, _ww_lobby_refresh, _ww_lobby_set, _ww_lobby_setting, _ww_lobby_str, _ww_name, _ww_p2p_peek, _ww_p2p_read, _ww_p2p_send, _ww_p2p_session, _ww_presence, _ww_req_count, _ww_req_free, _ww_req_lobby, _ww_req_status, _ww_self, _ww_state ];
+
 function __asyncjs__uew_js_switch(from, to, target) {
   return Asyncify.handleAsync(async () => {
     Module.uewRes = Module.uewRes || {};
@@ -9614,8 +12501,6 @@ function __asyncjs__uew_js_sleep(ms) {
     await new Promise(r => setTimeout(r, ms));
   });
 }
-
-__asyncjs__uew_js_sleep.sig = "vi";
 
 function __asyncjs__uew_js_yield() {
   return Asyncify.handleAsync(async () => {
@@ -9645,8 +12530,9 @@ function __asyncjs__uew_js_idle(ms, wake) {
         }
       };
       const wp = typeof wake == "bigint" ? Number(wake) : wake >>> 0;
-      if (wp && typeof SharedArrayBuffer != "undefined" && HEAP32.buffer instanceof SharedArrayBuffer) {
-        const w = Atomics.waitAsync(HEAP32, wp / 4, Atomics.load(HEAP32, wp / 4), ms);
+      if (wp && typeof SharedArrayBuffer != "undefined" && (growMemViews(), HEAP32).buffer instanceof SharedArrayBuffer) {
+        const w = Atomics.waitAsync((growMemViews(), HEAP32), wp / 4, Atomics.load((growMemViews(), 
+        HEAP32), wp / 4), ms);
         if (w.async) w.value.then(fin);
       }
       Module.uewIdleWake = fin;
@@ -9678,236 +12564,317 @@ function __asyncjs__host_frame_yield() {
 }
 
 // Imports from the Wasm binary.
-var _malloc, _uew_d3d9_trace, _fflush, _uew_ue_console, _uew_set_speed, _uew_ctx_start, _main, _uew_set_trace, _uew_threads, ___funcs_on_exit, __emscripten_stack_alloc, memory, __indirect_function_table, wasmMemory;
+var _malloc, _free, _uew_d3d9_trace, _fflush, _uew_ue_console, _uew_set_speed, _uew_ctx_start, __emscripten_stack_restore, _emscripten_stack_get_current, _main, _uew_set_trace, _uew_threads, __emscripten_tls_init, _pthread_self, ___funcs_on_exit, __emscripten_thread_init, ___set_thread_state, __emscripten_thread_crashed, __emscripten_run_js_on_main_thread_done, __emscripten_run_js_on_main_thread, __emscripten_thread_free_data, __emscripten_thread_exit, __emscripten_check_mailbox, _emscripten_stack_set_limits, __emscripten_stack_alloc, __indirect_function_table, wasmTable;
 
 function assignWasmExports(wasmExports) {
   _malloc = wasmExports["malloc"];
+  _free = wasmExports["free"];
   _uew_d3d9_trace = Module["_uew_d3d9_trace"] = wasmExports["uew_d3d9_trace"];
   _fflush = wasmExports["fflush"];
   _uew_ue_console = Module["_uew_ue_console"] = wasmExports["uew_ue_console"];
   _uew_set_speed = Module["_uew_set_speed"] = wasmExports["uew_set_speed"];
   _uew_ctx_start = Module["_uew_ctx_start"] = wasmExports["uew_ctx_start"];
+  __emscripten_stack_restore = wasmExports["_emscripten_stack_restore"];
+  _emscripten_stack_get_current = wasmExports["emscripten_stack_get_current"];
   _main = Module["_main"] = wasmExports["__main_argc_argv"];
   _uew_set_trace = Module["_uew_set_trace"] = wasmExports["uew_set_trace"];
   _uew_threads = Module["_uew_threads"] = wasmExports["uew_threads"];
+  __emscripten_tls_init = wasmExports["_emscripten_tls_init"];
+  _pthread_self = wasmExports["pthread_self"];
   ___funcs_on_exit = wasmExports["__funcs_on_exit"];
+  __emscripten_thread_init = wasmExports["_emscripten_thread_init"];
+  ___set_thread_state = wasmExports["__set_thread_state"];
+  __emscripten_thread_crashed = wasmExports["_emscripten_thread_crashed"];
+  __emscripten_run_js_on_main_thread_done = wasmExports["_emscripten_run_js_on_main_thread_done"];
+  __emscripten_run_js_on_main_thread = wasmExports["_emscripten_run_js_on_main_thread"];
+  __emscripten_thread_free_data = wasmExports["_emscripten_thread_free_data"];
+  __emscripten_thread_exit = wasmExports["_emscripten_thread_exit"];
+  __emscripten_check_mailbox = wasmExports["_emscripten_check_mailbox"];
+  _emscripten_stack_set_limits = wasmExports["emscripten_stack_set_limits"];
   __emscripten_stack_alloc = wasmExports["_emscripten_stack_alloc"];
-  memory = wasmMemory = wasmExports["memory"];
-  __indirect_function_table = wasmExports["__indirect_function_table"];
+  __indirect_function_table = wasmTable = wasmExports["__indirect_function_table"];
 }
 
-var wasmImports = {
-  /** @export */ __asyncjs__uew_js_idle,
-  /** @export */ __asyncjs__uew_js_sleep,
-  /** @export */ __asyncjs__uew_js_switch,
-  /** @export */ __asyncjs__uew_js_yield,
-  /** @export */ __asyncjs__uew_rf_read,
-  /** @export */ __syscall_fcntl64: ___syscall_fcntl64,
-  /** @export */ __syscall_fstat64: ___syscall_fstat64,
-  /** @export */ __syscall_ftruncate64: ___syscall_ftruncate64,
-  /** @export */ __syscall_getdents64: ___syscall_getdents64,
-  /** @export */ __syscall_ioctl: ___syscall_ioctl,
-  /** @export */ __syscall_lstat64: ___syscall_lstat64,
-  /** @export */ __syscall_mkdirat: ___syscall_mkdirat,
-  /** @export */ __syscall_newfstatat: ___syscall_newfstatat,
-  /** @export */ __syscall_openat: ___syscall_openat,
-  /** @export */ __syscall_renameat: ___syscall_renameat,
-  /** @export */ __syscall_rmdir: ___syscall_rmdir,
-  /** @export */ __syscall_stat64: ___syscall_stat64,
-  /** @export */ __syscall_unlinkat: ___syscall_unlinkat,
-  /** @export */ _gmtime_js: __gmtime_js,
-  /** @export */ _timegm_js: __timegm_js,
-  /** @export */ _tzset_js: __tzset_js,
-  /** @export */ clock_time_get: _clock_time_get,
-  /** @export */ emscripten_date_now: _emscripten_date_now,
-  /** @export */ emscripten_get_callstack: _emscripten_get_callstack,
-  /** @export */ emscripten_get_canvas_element_size: _emscripten_get_canvas_element_size,
-  /** @export */ emscripten_get_now: _emscripten_get_now,
-  /** @export */ emscripten_resize_heap: _emscripten_resize_heap,
-  /** @export */ emscripten_webgl_create_context: _emscripten_webgl_create_context,
-  /** @export */ emscripten_webgl_enable_extension: _emscripten_webgl_enable_extension,
-  /** @export */ emscripten_webgl_make_context_current: _emscripten_webgl_make_context_current,
-  /** @export */ environ_get: _environ_get,
-  /** @export */ environ_sizes_get: _environ_sizes_get,
-  /** @export */ exit: _exit,
-  /** @export */ fd_close: _fd_close,
-  /** @export */ fd_read: _fd_read,
-  /** @export */ fd_seek: _fd_seek,
-  /** @export */ fd_write: _fd_write,
-  /** @export */ glActiveTexture: _glActiveTexture,
-  /** @export */ glAttachShader: _glAttachShader,
-  /** @export */ glBindBuffer: _glBindBuffer,
-  /** @export */ glBindBufferRange: _glBindBufferRange,
-  /** @export */ glBindFramebuffer: _glBindFramebuffer,
-  /** @export */ glBindSampler: _glBindSampler,
-  /** @export */ glBindTexture: _glBindTexture,
-  /** @export */ glBindVertexArray: _glBindVertexArray,
-  /** @export */ glBlendColor: _glBlendColor,
-  /** @export */ glBlendEquationSeparate: _glBlendEquationSeparate,
-  /** @export */ glBlendFuncSeparate: _glBlendFuncSeparate,
-  /** @export */ glBlitFramebuffer: _glBlitFramebuffer,
-  /** @export */ glBufferData: _glBufferData,
-  /** @export */ glBufferSubData: _glBufferSubData,
-  /** @export */ glClearBufferfi: _glClearBufferfi,
-  /** @export */ glClearBufferfv: _glClearBufferfv,
-  /** @export */ glClearBufferiv: _glClearBufferiv,
-  /** @export */ glClearBufferuiv: _glClearBufferuiv,
-  /** @export */ glColorMask: _glColorMask,
-  /** @export */ glCompileShader: _glCompileShader,
-  /** @export */ glCompressedTexSubImage2D: _glCompressedTexSubImage2D,
-  /** @export */ glCompressedTexSubImage3D: _glCompressedTexSubImage3D,
-  /** @export */ glCopyBufferSubData: _glCopyBufferSubData,
-  /** @export */ glCopyTexSubImage2D: _glCopyTexSubImage2D,
-  /** @export */ glCopyTexSubImage3D: _glCopyTexSubImage3D,
-  /** @export */ glCreateProgram: _glCreateProgram,
-  /** @export */ glCreateShader: _glCreateShader,
-  /** @export */ glCullFace: _glCullFace,
-  /** @export */ glDeleteFramebuffers: _glDeleteFramebuffers,
-  /** @export */ glDeleteProgram: _glDeleteProgram,
-  /** @export */ glDeleteShader: _glDeleteShader,
-  /** @export */ glDepthFunc: _glDepthFunc,
-  /** @export */ glDepthMask: _glDepthMask,
-  /** @export */ glDepthRangef: _glDepthRangef,
-  /** @export */ glDisable: _glDisable,
-  /** @export */ glDisableVertexAttribArray: _glDisableVertexAttribArray,
-  /** @export */ glDrawArrays: _glDrawArrays,
-  /** @export */ glDrawArraysInstanced: _glDrawArraysInstanced,
-  /** @export */ glDrawBuffers: _glDrawBuffers,
-  /** @export */ glDrawElements: _glDrawElements,
-  /** @export */ glDrawElementsInstanced: _glDrawElementsInstanced,
-  /** @export */ glEnable: _glEnable,
-  /** @export */ glEnableVertexAttribArray: _glEnableVertexAttribArray,
-  /** @export */ glFramebufferTexture2D: _glFramebufferTexture2D,
-  /** @export */ glFramebufferTextureLayer: _glFramebufferTextureLayer,
-  /** @export */ glFrontFace: _glFrontFace,
-  /** @export */ glGenBuffers: _glGenBuffers,
-  /** @export */ glGenFramebuffers: _glGenFramebuffers,
-  /** @export */ glGenSamplers: _glGenSamplers,
-  /** @export */ glGenTextures: _glGenTextures,
-  /** @export */ glGenVertexArrays: _glGenVertexArrays,
-  /** @export */ glGetProgramInfoLog: _glGetProgramInfoLog,
-  /** @export */ glGetProgramiv: _glGetProgramiv,
-  /** @export */ glGetShaderInfoLog: _glGetShaderInfoLog,
-  /** @export */ glGetShaderiv: _glGetShaderiv,
-  /** @export */ glGetUniformBlockIndex: _glGetUniformBlockIndex,
-  /** @export */ glGetUniformLocation: _glGetUniformLocation,
-  /** @export */ glLinkProgram: _glLinkProgram,
-  /** @export */ glPixelStorei: _glPixelStorei,
-  /** @export */ glPolygonOffset: _glPolygonOffset,
-  /** @export */ glSamplerParameterf: _glSamplerParameterf,
-  /** @export */ glSamplerParameteri: _glSamplerParameteri,
-  /** @export */ glScissor: _glScissor,
-  /** @export */ glShaderSource: _glShaderSource,
-  /** @export */ glStencilFuncSeparate: _glStencilFuncSeparate,
-  /** @export */ glStencilMask: _glStencilMask,
-  /** @export */ glStencilOpSeparate: _glStencilOpSeparate,
-  /** @export */ glTexParameteri: _glTexParameteri,
-  /** @export */ glTexStorage2D: _glTexStorage2D,
-  /** @export */ glTexStorage3D: _glTexStorage3D,
-  /** @export */ glTexSubImage2D: _glTexSubImage2D,
-  /** @export */ glTexSubImage3D: _glTexSubImage3D,
-  /** @export */ glUniform1i: _glUniform1i,
-  /** @export */ glUniform1iv: _glUniform1iv,
-  /** @export */ glUniformBlockBinding: _glUniformBlockBinding,
-  /** @export */ glUseProgram: _glUseProgram,
-  /** @export */ glVertexAttrib4f: _glVertexAttrib4f,
-  /** @export */ glVertexAttribDivisor: _glVertexAttribDivisor,
-  /** @export */ glVertexAttribIPointer: _glVertexAttribIPointer,
-  /** @export */ glVertexAttribPointer: _glVertexAttribPointer,
-  /** @export */ glViewport: _glViewport,
-  /** @export */ host_gamepad: _host_gamepad,
-  /** @export */ host_lock_pointer: _host_lock_pointer,
-  /** @export */ host_page_int: _host_page_int,
-  /** @export */ host_query_flag: _host_query_flag,
-  /** @export */ host_query_hex: _host_query_hex,
-  /** @export */ host_query_int: _host_query_int,
-  /** @export */ host_rumble: _host_rumble,
-  /** @export */ host_show_cursor: _host_show_cursor,
-  /** @export */ inet_claims: _inet_claims,
-  /** @export */ inet_request: _inet_request,
-  /** @export */ inet_take: _inet_take,
-  /** @export */ js_audio_open: _js_audio_open,
-  /** @export */ js_audio_queued: _js_audio_queued,
-  /** @export */ js_audio_restart: _js_audio_restart,
-  /** @export */ js_audio_write: _js_audio_write,
-  /** @export */ net_avail: _net_avail,
-  /** @export */ net_claim: _net_claim,
-  /** @export */ net_close: _net_close,
-  /** @export */ net_open: _net_open,
-  /** @export */ net_recv: _net_recv,
-  /** @export */ net_send: _net_send,
-  /** @export */ uew_js_ctx_drop,
-  /** @export */ uew_js_frame_request: _uew_js_frame_request,
-  /** @export */ uew_rf_find: _uew_rf_find,
-  /** @export */ uew_rf_list: _uew_rf_list,
-  /** @export */ uew_rf_read_cached: _uew_rf_read_cached,
-  /** @export */ uew_rf_ready: _uew_rf_ready,
-  /** @export */ uew_rf_start: _uew_rf_start,
-  /** @export */ uew_vpx_available: _uew_vpx_available,
-  /** @export */ uew_vpx_close: _uew_vpx_close,
-  /** @export */ uew_vpx_decode: _uew_vpx_decode,
-  /** @export */ uew_vpx_info: _uew_vpx_info,
-  /** @export */ uew_vpx_open: _uew_vpx_open,
-  /** @export */ uew_vpx_poll: _uew_vpx_poll,
-  /** @export */ uew_vpx_take: _uew_vpx_take,
-  /** @export */ uewg_begin_pass: _uewg_begin_pass,
-  /** @export */ uewg_bindgroup_bin: _uewg_bindgroup_bin,
-  /** @export */ uewg_bindgroup_create: _uewg_bindgroup_create,
-  /** @export */ uewg_buffer_copy: _uewg_buffer_copy,
-  /** @export */ uewg_buffer_copy_ring: _uewg_buffer_copy_ring,
-  /** @export */ uewg_buffer_create: _uewg_buffer_create,
-  /** @export */ uewg_buffer_write: _uewg_buffer_write,
-  /** @export */ uewg_clear: _uewg_clear,
-  /** @export */ uewg_clear_buffer: _uewg_clear_buffer,
-  /** @export */ uewg_compute_pipeline_create: _uewg_compute_pipeline_create,
-  /** @export */ uewg_copy_buffer: _uewg_copy_buffer,
-  /** @export */ uewg_copy_texture: _uewg_copy_texture,
-  /** @export */ uewg_dispatch: _uewg_dispatch,
-  /** @export */ uewg_draw: _uewg_draw,
-  /** @export */ uewg_expand_typed: _uewg_expand_typed,
-  /** @export */ uewg_flush: _uewg_flush,
-  /** @export */ uewg_gen_mips: _uewg_gen_mips,
-  /** @export */ uewg_gs: _uewg_gs,
-  /** @export */ uewg_has_feature: _uewg_has_feature,
-  /** @export */ uewg_init: _uewg_init,
-  /** @export */ uewg_layout_create: _uewg_layout_create,
-  /** @export */ uewg_max_dynamic_ubo: _uewg_max_dynamic_ubo,
-  /** @export */ uewg_max_storage: _uewg_max_storage,
-  /** @export */ uewg_pipe_ready: _uewg_pipe_ready,
-  /** @export */ uewg_present: _uewg_present,
-  /** @export */ uewg_readback_done: _uewg_readback_done,
-  /** @export */ uewg_readback_finish: _uewg_readback_finish,
-  /** @export */ uewg_readback_latest: _uewg_readback_latest,
-  /** @export */ uewg_readback_start: _uewg_readback_start,
-  /** @export */ uewg_release: _uewg_release,
-  /** @export */ uewg_render_pipeline_create: _uewg_render_pipeline_create,
-  /** @export */ uewg_retire: _uewg_retire,
-  /** @export */ uewg_ring_reset: _uewg_ring_reset,
-  /** @export */ uewg_ring_used_at: _uewg_ring_used_at,
-  /** @export */ uewg_sampler_create: _uewg_sampler_create,
-  /** @export */ uewg_shader_create: _uewg_shader_create,
-  /** @export */ uewg_submit: _uewg_submit,
-  /** @export */ uewg_texture_copy_ring: _uewg_texture_copy_ring,
-  /** @export */ uewg_texture_create: _uewg_texture_create,
-  /** @export */ uewg_texture_write: _uewg_texture_write,
-  /** @export */ uewg_timestamp: _uewg_timestamp,
-  /** @export */ uewg_timestamp_get: _uewg_timestamp_get,
-  /** @export */ uewg_view_create: _uewg_view_create,
-  /** @export */ web_canvas_h: _web_canvas_h,
-  /** @export */ web_canvas_w: _web_canvas_w,
-  /** @export */ web_input_init: _web_input_init,
-  /** @export */ web_next_event: _web_next_event,
-  /** @export */ web_trace_filter: _web_trace_filter
-};
+var wasmImports;
+
+function assignWasmImports() {
+  wasmImports = {
+    /** @export */ __asyncjs__uew_js_idle,
+    /** @export */ __asyncjs__uew_js_switch,
+    /** @export */ __asyncjs__uew_js_yield,
+    /** @export */ __asyncjs__uew_rf_read,
+    /** @export */ __pthread_create_js: ___pthread_create_js,
+    /** @export */ __syscall_fcntl64: ___syscall_fcntl64,
+    /** @export */ __syscall_fstat64: ___syscall_fstat64,
+    /** @export */ __syscall_ftruncate64: ___syscall_ftruncate64,
+    /** @export */ __syscall_getdents64: ___syscall_getdents64,
+    /** @export */ __syscall_ioctl: ___syscall_ioctl,
+    /** @export */ __syscall_lstat64: ___syscall_lstat64,
+    /** @export */ __syscall_mkdirat: ___syscall_mkdirat,
+    /** @export */ __syscall_newfstatat: ___syscall_newfstatat,
+    /** @export */ __syscall_openat: ___syscall_openat,
+    /** @export */ __syscall_renameat: ___syscall_renameat,
+    /** @export */ __syscall_rmdir: ___syscall_rmdir,
+    /** @export */ __syscall_stat64: ___syscall_stat64,
+    /** @export */ __syscall_unlinkat: ___syscall_unlinkat,
+    /** @export */ _emscripten_init_main_thread_js: __emscripten_init_main_thread_js,
+    /** @export */ _emscripten_notify_mailbox_postmessage: __emscripten_notify_mailbox_postmessage,
+    /** @export */ _emscripten_receive_on_main_thread_js: __emscripten_receive_on_main_thread_js,
+    /** @export */ _emscripten_thread_cleanup: __emscripten_thread_cleanup,
+    /** @export */ _emscripten_thread_mailbox_await: __emscripten_thread_mailbox_await,
+    /** @export */ _emscripten_thread_set_strongref: __emscripten_thread_set_strongref,
+    /** @export */ _gmtime_js: __gmtime_js,
+    /** @export */ _timegm_js: __timegm_js,
+    /** @export */ _tzset_js: __tzset_js,
+    /** @export */ clock_time_get: _clock_time_get,
+    /** @export */ emscripten_check_blocking_allowed: _emscripten_check_blocking_allowed,
+    /** @export */ emscripten_date_now: _emscripten_date_now,
+    /** @export */ emscripten_exit_with_live_runtime: _emscripten_exit_with_live_runtime,
+    /** @export */ emscripten_force_exit: _emscripten_force_exit,
+    /** @export */ emscripten_get_callstack: _emscripten_get_callstack,
+    /** @export */ emscripten_get_canvas_element_size: _emscripten_get_canvas_element_size,
+    /** @export */ emscripten_get_now: _emscripten_get_now,
+    /** @export */ emscripten_num_logical_cores: _emscripten_num_logical_cores,
+    /** @export */ emscripten_resize_heap: _emscripten_resize_heap,
+    /** @export */ emscripten_webgl_create_context: _emscripten_webgl_create_context,
+    /** @export */ emscripten_webgl_enable_extension: _emscripten_webgl_enable_extension,
+    /** @export */ emscripten_webgl_make_context_current: _emscripten_webgl_make_context_current,
+    /** @export */ environ_get: _environ_get,
+    /** @export */ environ_sizes_get: _environ_sizes_get,
+    /** @export */ epic_cred: _epic_cred,
+    /** @export */ epic_done: _epic_done,
+    /** @export */ epic_namespace: _epic_namespace,
+    /** @export */ epic_start: _epic_start,
+    /** @export */ epic_state: _epic_state,
+    /** @export */ exit: _exit,
+    /** @export */ fd_close: _fd_close,
+    /** @export */ fd_read: _fd_read,
+    /** @export */ fd_seek: _fd_seek,
+    /** @export */ fd_write: _fd_write,
+    /** @export */ glActiveTexture: _glActiveTexture,
+    /** @export */ glAttachShader: _glAttachShader,
+    /** @export */ glBindBuffer: _glBindBuffer,
+    /** @export */ glBindBufferRange: _glBindBufferRange,
+    /** @export */ glBindFramebuffer: _glBindFramebuffer,
+    /** @export */ glBindSampler: _glBindSampler,
+    /** @export */ glBindTexture: _glBindTexture,
+    /** @export */ glBindVertexArray: _glBindVertexArray,
+    /** @export */ glBlendColor: _glBlendColor,
+    /** @export */ glBlendEquationSeparate: _glBlendEquationSeparate,
+    /** @export */ glBlendFuncSeparate: _glBlendFuncSeparate,
+    /** @export */ glBlitFramebuffer: _glBlitFramebuffer,
+    /** @export */ glBufferData: _glBufferData,
+    /** @export */ glBufferSubData: _glBufferSubData,
+    /** @export */ glClearBufferfi: _glClearBufferfi,
+    /** @export */ glClearBufferfv: _glClearBufferfv,
+    /** @export */ glClearBufferiv: _glClearBufferiv,
+    /** @export */ glClearBufferuiv: _glClearBufferuiv,
+    /** @export */ glColorMask: _glColorMask,
+    /** @export */ glCompileShader: _glCompileShader,
+    /** @export */ glCompressedTexSubImage2D: _glCompressedTexSubImage2D,
+    /** @export */ glCompressedTexSubImage3D: _glCompressedTexSubImage3D,
+    /** @export */ glCopyBufferSubData: _glCopyBufferSubData,
+    /** @export */ glCopyTexSubImage2D: _glCopyTexSubImage2D,
+    /** @export */ glCopyTexSubImage3D: _glCopyTexSubImage3D,
+    /** @export */ glCreateProgram: _glCreateProgram,
+    /** @export */ glCreateShader: _glCreateShader,
+    /** @export */ glCullFace: _glCullFace,
+    /** @export */ glDeleteFramebuffers: _glDeleteFramebuffers,
+    /** @export */ glDeleteProgram: _glDeleteProgram,
+    /** @export */ glDeleteShader: _glDeleteShader,
+    /** @export */ glDepthFunc: _glDepthFunc,
+    /** @export */ glDepthMask: _glDepthMask,
+    /** @export */ glDepthRangef: _glDepthRangef,
+    /** @export */ glDisable: _glDisable,
+    /** @export */ glDisableVertexAttribArray: _glDisableVertexAttribArray,
+    /** @export */ glDrawArrays: _glDrawArrays,
+    /** @export */ glDrawArraysInstanced: _glDrawArraysInstanced,
+    /** @export */ glDrawBuffers: _glDrawBuffers,
+    /** @export */ glDrawElements: _glDrawElements,
+    /** @export */ glDrawElementsInstanced: _glDrawElementsInstanced,
+    /** @export */ glEnable: _glEnable,
+    /** @export */ glEnableVertexAttribArray: _glEnableVertexAttribArray,
+    /** @export */ glFramebufferTexture2D: _glFramebufferTexture2D,
+    /** @export */ glFramebufferTextureLayer: _glFramebufferTextureLayer,
+    /** @export */ glFrontFace: _glFrontFace,
+    /** @export */ glGenBuffers: _glGenBuffers,
+    /** @export */ glGenFramebuffers: _glGenFramebuffers,
+    /** @export */ glGenSamplers: _glGenSamplers,
+    /** @export */ glGenTextures: _glGenTextures,
+    /** @export */ glGenVertexArrays: _glGenVertexArrays,
+    /** @export */ glGetProgramInfoLog: _glGetProgramInfoLog,
+    /** @export */ glGetProgramiv: _glGetProgramiv,
+    /** @export */ glGetShaderInfoLog: _glGetShaderInfoLog,
+    /** @export */ glGetShaderiv: _glGetShaderiv,
+    /** @export */ glGetUniformBlockIndex: _glGetUniformBlockIndex,
+    /** @export */ glGetUniformLocation: _glGetUniformLocation,
+    /** @export */ glLinkProgram: _glLinkProgram,
+    /** @export */ glPixelStorei: _glPixelStorei,
+    /** @export */ glPolygonOffset: _glPolygonOffset,
+    /** @export */ glSamplerParameterf: _glSamplerParameterf,
+    /** @export */ glSamplerParameteri: _glSamplerParameteri,
+    /** @export */ glScissor: _glScissor,
+    /** @export */ glShaderSource: _glShaderSource,
+    /** @export */ glStencilFuncSeparate: _glStencilFuncSeparate,
+    /** @export */ glStencilMask: _glStencilMask,
+    /** @export */ glStencilOpSeparate: _glStencilOpSeparate,
+    /** @export */ glTexParameteri: _glTexParameteri,
+    /** @export */ glTexStorage2D: _glTexStorage2D,
+    /** @export */ glTexStorage3D: _glTexStorage3D,
+    /** @export */ glTexSubImage2D: _glTexSubImage2D,
+    /** @export */ glTexSubImage3D: _glTexSubImage3D,
+    /** @export */ glUniform1i: _glUniform1i,
+    /** @export */ glUniform1iv: _glUniform1iv,
+    /** @export */ glUniformBlockBinding: _glUniformBlockBinding,
+    /** @export */ glUseProgram: _glUseProgram,
+    /** @export */ glVertexAttrib4f: _glVertexAttrib4f,
+    /** @export */ glVertexAttribDivisor: _glVertexAttribDivisor,
+    /** @export */ glVertexAttribIPointer: _glVertexAttribIPointer,
+    /** @export */ glVertexAttribPointer: _glVertexAttribPointer,
+    /** @export */ glViewport: _glViewport,
+    /** @export */ host_gamepad: _host_gamepad,
+    /** @export */ host_lock_pointer: _host_lock_pointer,
+    /** @export */ host_open_url: _host_open_url,
+    /** @export */ host_page_int: _host_page_int,
+    /** @export */ host_query_flag: _host_query_flag,
+    /** @export */ host_query_hex: _host_query_hex,
+    /** @export */ host_query_int: _host_query_int,
+    /** @export */ host_rumble: _host_rumble,
+    /** @export */ host_show_cursor: _host_show_cursor,
+    /** @export */ inet_claims: _inet_claims,
+    /** @export */ inet_request: _inet_request,
+    /** @export */ inet_take: _inet_take,
+    /** @export */ js_audio_open: _js_audio_open,
+    /** @export */ js_audio_queued: _js_audio_queued,
+    /** @export */ js_audio_restart: _js_audio_restart,
+    /** @export */ js_audio_write: _js_audio_write,
+    /** @export */ js_mic_open: _js_mic_open,
+    /** @export */ js_mic_read: _js_mic_read,
+    /** @export */ memory: wasmMemory,
+    /** @export */ net_avail: _net_avail,
+    /** @export */ net_claim: _net_claim,
+    /** @export */ net_claim_ip: _net_claim_ip,
+    /** @export */ net_close: _net_close,
+    /** @export */ net_open: _net_open,
+    /** @export */ net_recv: _net_recv,
+    /** @export */ net_recv1: _net_recv1,
+    /** @export */ net_send: _net_send,
+    /** @export */ random_get: _random_get,
+    /** @export */ scm_cancel: _scm_cancel,
+    /** @export */ scm_eticket_async: _scm_eticket_async,
+    /** @export */ scm_req_free: _scm_req_free,
+    /** @export */ scm_req_status: _scm_req_status,
+    /** @export */ scm_req_take: _scm_req_take,
+    /** @export */ scm_start: _scm_start,
+    /** @export */ scm_state: _scm_state,
+    /** @export */ scm_ticket: _scm_ticket,
+    /** @export */ scm_ticket_acked: _scm_ticket_acked,
+    /** @export */ scm_ticket_async: _scm_ticket_async,
+    /** @export */ uew_js_ctx_drop,
+    /** @export */ uew_js_frame_request: _uew_js_frame_request,
+    /** @export */ uew_rf_find: _uew_rf_find,
+    /** @export */ uew_rf_list: _uew_rf_list,
+    /** @export */ uew_rf_read_cached: _uew_rf_read_cached,
+    /** @export */ uew_rf_ready: _uew_rf_ready,
+    /** @export */ uew_rf_start: _uew_rf_start,
+    /** @export */ uew_vpx_available: _uew_vpx_available,
+    /** @export */ uew_vpx_close: _uew_vpx_close,
+    /** @export */ uew_vpx_decode: _uew_vpx_decode,
+    /** @export */ uew_vpx_info: _uew_vpx_info,
+    /** @export */ uew_vpx_open: _uew_vpx_open,
+    /** @export */ uew_vpx_poll: _uew_vpx_poll,
+    /** @export */ uew_vpx_take: _uew_vpx_take,
+    /** @export */ uewg_begin_pass: _uewg_begin_pass,
+    /** @export */ uewg_bindgroup_bin: _uewg_bindgroup_bin,
+    /** @export */ uewg_bindgroup_create: _uewg_bindgroup_create,
+    /** @export */ uewg_buffer_copy: _uewg_buffer_copy,
+    /** @export */ uewg_buffer_copy_ring: _uewg_buffer_copy_ring,
+    /** @export */ uewg_buffer_create: _uewg_buffer_create,
+    /** @export */ uewg_buffer_write: _uewg_buffer_write,
+    /** @export */ uewg_clear: _uewg_clear,
+    /** @export */ uewg_clear_buffer: _uewg_clear_buffer,
+    /** @export */ uewg_compute_pipeline_create: _uewg_compute_pipeline_create,
+    /** @export */ uewg_copy_buffer: _uewg_copy_buffer,
+    /** @export */ uewg_copy_texture: _uewg_copy_texture,
+    /** @export */ uewg_dispatch: _uewg_dispatch,
+    /** @export */ uewg_draw: _uewg_draw,
+    /** @export */ uewg_expand_typed: _uewg_expand_typed,
+    /** @export */ uewg_flush: _uewg_flush,
+    /** @export */ uewg_gen_mips: _uewg_gen_mips,
+    /** @export */ uewg_gs: _uewg_gs,
+    /** @export */ uewg_has_feature: _uewg_has_feature,
+    /** @export */ uewg_init: _uewg_init,
+    /** @export */ uewg_layout_create: _uewg_layout_create,
+    /** @export */ uewg_max_dynamic_ubo: _uewg_max_dynamic_ubo,
+    /** @export */ uewg_max_storage: _uewg_max_storage,
+    /** @export */ uewg_pipe_ready: _uewg_pipe_ready,
+    /** @export */ uewg_present: _uewg_present,
+    /** @export */ uewg_readback_done: _uewg_readback_done,
+    /** @export */ uewg_readback_finish: _uewg_readback_finish,
+    /** @export */ uewg_readback_latest: _uewg_readback_latest,
+    /** @export */ uewg_readback_start: _uewg_readback_start,
+    /** @export */ uewg_release: _uewg_release,
+    /** @export */ uewg_render_pipeline_create: _uewg_render_pipeline_create,
+    /** @export */ uewg_retire: _uewg_retire,
+    /** @export */ uewg_ring_reset: _uewg_ring_reset,
+    /** @export */ uewg_ring_used_at: _uewg_ring_used_at,
+    /** @export */ uewg_sampler_create: _uewg_sampler_create,
+    /** @export */ uewg_shader_create: _uewg_shader_create,
+    /** @export */ uewg_submit: _uewg_submit,
+    /** @export */ uewg_texture_copy_ring: _uewg_texture_copy_ring,
+    /** @export */ uewg_texture_create: _uewg_texture_create,
+    /** @export */ uewg_texture_write: _uewg_texture_write,
+    /** @export */ uewg_timestamp: _uewg_timestamp,
+    /** @export */ uewg_timestamp_get: _uewg_timestamp_get,
+    /** @export */ uewg_view_create: _uewg_view_create,
+    /** @export */ web_canvas_h: _web_canvas_h,
+    /** @export */ web_canvas_w: _web_canvas_w,
+    /** @export */ web_input_init: _web_input_init,
+    /** @export */ web_next_event: _web_next_event,
+    /** @export */ web_trace_filter: _web_trace_filter,
+    /** @export */ ww_chat_get: _ww_chat_get,
+    /** @export */ ww_chat_send: _ww_chat_send,
+    /** @export */ ww_create_lobby: _ww_create_lobby,
+    /** @export */ ww_device: _ww_device,
+    /** @export */ ww_event: _ww_event,
+    /** @export */ ww_iface_version: _ww_iface_version,
+    /** @export */ ww_init: _ww_init,
+    /** @export */ ww_join_lobby: _ww_join_lobby,
+    /** @export */ ww_lobby_get: _ww_lobby_get,
+    /** @export */ ww_lobby_int: _ww_lobby_int,
+    /** @export */ ww_lobby_leave: _ww_lobby_leave,
+    /** @export */ ww_lobby_list: _ww_lobby_list,
+    /** @export */ ww_lobby_refresh: _ww_lobby_refresh,
+    /** @export */ ww_lobby_set: _ww_lobby_set,
+    /** @export */ ww_lobby_setting: _ww_lobby_setting,
+    /** @export */ ww_lobby_str: _ww_lobby_str,
+    /** @export */ ww_name: _ww_name,
+    /** @export */ ww_p2p_peek: _ww_p2p_peek,
+    /** @export */ ww_p2p_read: _ww_p2p_read,
+    /** @export */ ww_p2p_send: _ww_p2p_send,
+    /** @export */ ww_p2p_session: _ww_p2p_session,
+    /** @export */ ww_presence: _ww_presence,
+    /** @export */ ww_req_count: _ww_req_count,
+    /** @export */ ww_req_free: _ww_req_free,
+    /** @export */ ww_req_lobby: _ww_req_lobby,
+    /** @export */ ww_req_status: _ww_req_status,
+    /** @export */ ww_self: _ww_self,
+    /** @export */ ww_state: _ww_state
+  };
+}
 
 // Argument name here must shadow the `wasmExports` global so
 // that it is recognised by metadce and minify-import-export-names
 // passes.
 function applySignatureConversions(wasmExports) {
   var makeWrapper_pp = f => a0 => f(a0) >>> 0;
+  var makeWrapper_p = f => () => f() >>> 0;
   var origExports = wasmExports;
   wasmExports = {};
   wasmExports["malloc"] = makeWrapper_pp(origExports["malloc"]);
+  wasmExports["emscripten_stack_get_current"] = makeWrapper_p(origExports["emscripten_stack_get_current"]);
+  wasmExports["_emscripten_tls_init"] = makeWrapper_p(origExports["_emscripten_tls_init"]);
+  wasmExports["pthread_self"] = makeWrapper_p(origExports["pthread_self"]);
   wasmExports["_emscripten_stack_alloc"] = makeWrapper_pp(origExports["_emscripten_stack_alloc"]);
   Object.setPrototypeOf(wasmExports, origExports);
   return wasmExports;
@@ -9915,6 +12882,113 @@ function applySignatureConversions(wasmExports) {
 
 // include: postamble.js
 // === Auto-generated postamble setup entry stuff ===
+// include: runtime_pthread.js
+// Pthread Web Worker handling code.
+// This code runs only on pthread web workers and handles pthread setup
+// and communication with the main thread via postMessage.
+var startWorker;
+
+if (ENVIRONMENT_IS_PTHREAD) {
+  // Thread-local guard variable for one-time init of the JS state
+  var initializedJS = false;
+  // Turn unhandled rejected promises into errors so that the main thread will be
+  // notified about them.
+  self.onunhandledrejection = e => {
+    throw e.reason || e;
+  };
+  async function handleMessage(e) {
+    try {
+      var msgData = e.data;
+      //dbg('msgData: ' + Object.keys(msgData));
+      var cmd = msgData.cmd;
+      if (cmd == CMD_LOAD) {
+        // Preload command that is called once per worker to parse and load the Emscripten code.
+        // Until we initialize the runtime, queue up any further incoming messages.
+        let messageQueue = [];
+        self.onmessage = e => messageQueue.push(e);
+        // And add a callback for when the runtime is initialized.
+        startWorker = () => {
+          // Notify the main thread that this thread has loaded.
+          postMessage({
+            cmd: CMD_LOADED
+          });
+          // Process any messages that were queued before the thread was ready.
+          for (let msg of messageQueue) {
+            handleMessage(msg);
+          }
+          // Restore the real message handler.
+          self.onmessage = handleMessage;
+        };
+        // Use `const` here to ensure that the variable is scoped only to
+        // that iteration, allowing safe reference from a closure.
+        for (const handler of msgData.handlers) {
+          // If the main module has a handler for a certain event, but no
+          // handler exists on the pthread worker, then proxy that handler
+          // back to the main thread.
+          if (!Module[handler] || Module[handler].proxy) {
+            Module[handler] = (...args) => {
+              postMessage({
+                cmd: CMD_CALL_HANDLER,
+                handler,
+                args
+              });
+            };
+            // Rebind the out / err handlers if needed
+            if (handler == "print") out = Module[handler];
+            if (handler == "printErr") err = Module[handler];
+          }
+        }
+        wasmMemory = msgData.wasmMemory;
+        updateMemoryViews();
+        wasmModule = msgData.wasmModule;
+        createWasm();
+        run();
+        startWorker();
+      } else if (cmd == CMD_RUN) {
+        // Call inside JS module to set up the stack frame for this pthread in JS module scope.
+        // This needs to be the first thing that we do, as we cannot call to any C/C++ functions
+        // until the thread stack is initialized.
+        establishStackSpace(msgData.pthread_ptr);
+        // Pass the thread address to wasm to store it for fast access.
+        __emscripten_thread_init(msgData.pthread_ptr, /*is_main=*/ 0, /*is_runtime=*/ 0, /*can_block=*/ 1, 0, 0);
+        PThread.threadInitTLS();
+        // Await mailbox notifications with `Atomics.waitAsync` so we can start
+        // using the fast `Atomics.notify` notification path.
+        __emscripten_thread_mailbox_await(msgData.pthread_ptr);
+        if (!initializedJS) {
+          initializedJS = true;
+        }
+        try {
+          await invokeEntryPoint(msgData.start_routine, msgData.arg);
+        } catch (ex) {
+          if (ex != "unwind") {
+            // The pthread "crashed".  Do not call `_emscripten_thread_exit` (which
+            // would make this thread joinable).  Instead, re-throw the exception
+            // and let the top level handler propagate it back to the main thread.
+            throw ex;
+          }
+        }
+      } else if (cmd == CMD_CHECK_MAILBOX) {
+        if (initializedJS) {
+          checkMailbox();
+        }
+      } else if (cmd) {
+        // The received message looks like something that should be handled by this message
+        // handler, (since there is a cmd field present), but is not one of the
+        // recognized commands:
+        err(`worker: received unknown command ${cmd}`);
+        err(msgData);
+      }
+    } catch (ex) {
+      if (runtimeInitialized) __emscripten_thread_crashed();
+      throw ex;
+    }
+  }
+  self.onmessage = handleMessage;
+}
+
+// ENVIRONMENT_IS_PTHREAD
+// end include: runtime_pthread.js
 async function callMain(args = []) {
   var entryFunction = _main;
   args.unshift(thisProgram);
@@ -9922,10 +12996,10 @@ async function callMain(args = []) {
   var argv = stackAlloc((argc + 1) * 4);
   var argv_ptr = argv;
   for (var arg of args) {
-    HEAPU32[((argv_ptr) >>> 2) >>> 0] = stringToUTF8OnStack(arg);
+    (growMemViews(), HEAPU32)[((argv_ptr) >>> 2) >>> 0] = stringToUTF8OnStack(arg);
     argv_ptr += 4;
   }
-  HEAPU32[((argv_ptr) >>> 2) >>> 0] = 0;
+  (growMemViews(), HEAPU32)[((argv_ptr) >>> 2) >>> 0] = 0;
   try {
     var ret = entryFunction(argc, argv);
     // The current spec of JSPI returns a promise only if the function suspends
@@ -9941,6 +13015,10 @@ async function callMain(args = []) {
 }
 
 async function run(args = programArgs) {
+  if ((ENVIRONMENT_IS_PTHREAD)) {
+    initRuntime();
+    return;
+  }
   preRun();
   if (runDependencies) {
     await resolveRunDependencies();
@@ -9964,6 +13042,10 @@ async function run(args = programArgs) {
 
 var wasmExports;
 
-// With async instantation wasmExports is assigned asynchronously when the
-// instance is received.
-createWasm().then(() => run());
+if ((!(ENVIRONMENT_IS_PTHREAD))) {
+  // Call createWasm on startup if we are the main thread.
+  // Worker threads call this once they receive the module via postMessage
+  // With async instantation wasmExports is assigned asynchronously when the
+  // instance is received.
+  createWasm().then(() => run());
+}
