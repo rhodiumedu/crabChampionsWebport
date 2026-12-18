@@ -10164,7 +10164,7 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
   // queue uploads ride along with the next submission; a loading frame can carry hundreds of MB, more than a slow GPU
   // copies inside the watchdog's window, so they go up in bounded batches
   g.queuedBytes = 0;
-  g.queueLimit = 32 << 20;
+  g.queueLimit = 8 << 20;
   g.queued = n => {
     if ((g.queuedBytes += n) > g.queueLimit) {
       g.queuedBytes = 0;
@@ -10187,6 +10187,67 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
   // ?skipshaders=1: draws whose pipeline is still compiling are dropped instead of waited for (faster, but an
   // effect drawn only once, like a texture rendered when a screen opens, then stays missing)
   g.skipPending = typeof location !== "undefined" && /[?&]skipshaders=1/.test(location.search);
+  // draws to the presented picture are dropped while their pipeline compiles: the game keeps presenting
+  // loading and menu frames instead of stalling on the compiler, and the next frame draws them once ready.
+  // Offscreen passes still wait, so one-time render targets (masks, lookup maps) are never left blank.
+  g.presented = null;
+  g.skipSwap = true;
+  g.skipDepth = !(typeof location !== "undefined" && /[?&]skipdepth=0/.test(location.search));
+  // loading heartbeat: while the game does not present (shader compile wait, asset load hitch), keep the last
+  // picture on screen at about 15 fps so the page stays responsive and the loading screen does not freeze
+  g.lastBlit = null;
+  g.lastBlitId = 0;
+  g.lastReal = 0;
+  g.lastBeat = 0;
+  g.beats = 0;
+  g.beat = () => {
+    try {
+      if (!g.blit || !g.lastBlit || g.lost) return;
+      if (g.o[g.lastBlitId] !== g.lastBlit) {
+        g.lastBlit = null;
+        return;
+      }
+      const t = performance.now();
+      if (t - Math.max(g.lastReal || 0, g.lastBeat || 0) < 58) return;
+      let bg = g.blitGroups.get(g.lastBlit);
+      if (!bg) {
+        bg = g.device.createBindGroup({
+          layout: g.blit.getBindGroupLayout(0),
+          entries: [ {
+            binding: 0,
+            resource: g.lastBlit
+          }, {
+            binding: 1,
+            resource: g.blitSampler
+          } ]
+        });
+        g.blitGroups.set(g.lastBlit, bg);
+      }
+      const enc = g.device.createCommandEncoder();
+      const p = enc.beginRenderPass({
+        colorAttachments: [ {
+          view: g.ctx.getCurrentTexture().createView(),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: [ 0, 0, 0, 1 ]
+        } ]
+      });
+      p.setPipeline(g.blit);
+      p.setBindGroup(0, bg);
+      p.draw(3);
+      p.end();
+      g.queue.submit([ enc.finish() ]);
+      g.lastBeat = t;
+      g.beats++;
+      Module.uewPresents = (Module.uewPresents || 0) + 1;
+    } catch (e) {
+      if (g.errors++ < 40) console.log("[webgpu] loading frame: " + e.message);
+      g.lastBlit = null;
+    }
+  };
+  if (typeof setInterval === "function") setInterval(() => {
+    if (g.lastReal) g.beat();
+  }, 20);
   g.asyncShaders = () => {
     if (g.asyncMode === undefined) g.asyncMode = !(typeof location !== "undefined" && /[?&]syncshaders=1/.test(location.search)) && Module.uewAsyncShaders !== false;
     return g.asyncMode;
@@ -10303,7 +10364,7 @@ async function _uewg_init(canvasW, canvasH, ringPtr, ringSize) {
   // device for good. Heavy frames (UE's GPU benchmark: hundreds of passes of long shaders) are split into several
   // submissions; an ordinary frame (~50 passes) stays one.
   g.passesInCb = 0;
-  g.passLimit = 64;
+  g.passLimit = 32;
   g.passBudget = () => {
     if (++g.passesInCb > g.passLimit && g.enc) g.flush(0);
   };
@@ -10920,7 +10981,20 @@ function _uewg_max_storage() {
 function _uewg_pipe_ready(id) {
   if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(100, 0, 1, id);
   const g = Module.uewg;
-  return g.skipPending || !g.pending.has(id) ? 1 : 0;
+  if (!g.pending.has(id) || g.skipPending) return 1;
+  const lp = g.lastPass, pv = g.presented;
+  if (g.skipSwap && pv && lp && lp.colorAttachments && lp.colorAttachments.some(c => c && c.view === pv)) {
+    g.skip.pendSwap = (g.skip.pendSwap || 0) + 1;
+    return 1;
+  }
+  if (lp && lp.depthStencilAttachment) {
+    if (g.skipDepth) {
+      g.skip.pendDepth = (g.skip.pendDepth || 0) + 1;
+      return 1;
+    }
+    g.skip.waitD = (g.skip.waitD || 0) + 1;
+  } else if (lp) g.skip.waitN = (g.skip.waitN || 0) + 1;
+  return 0;
 }
 
 function _uewg_present(view, ringUsed) {
@@ -10935,7 +11009,10 @@ function _uewg_present(view, ringUsed) {
   // a hitch: over 100 ms and well over the recent frames (a slow device's every frame isn't one)
   if (h.last && dt > 100 && dt > 2.5 * prev && g.frames > 60 && h.logged < 300) {
     h.logged++;
-    console.log(`[hitch] ${(now - h.last).toFixed(0)} ms frame: ${h.sh + h.psh} new shaders, ${h.pipe + h.ppipe} new pipelines (this frame and the one before), ${h.rb} GPU readbacks, ` + `${(((F.fetched || 0) - h.bytes) / 1048576).toFixed(1)} MB in ${(F.requests || 0) - h.req} downloads (${((F.fetchMs || 0) - h.fms).toFixed(0)} ms waiting)`);
+    const sk = g.skip;
+    console.log(`[hitch] ${(now - h.last).toFixed(0)} ms frame: ${h.sh + h.psh} new shaders, ${h.pipe + h.ppipe} new pipelines (this frame and the one before), ${h.rb} GPU readbacks, ` + `${(((F.fetched || 0) - h.bytes) / 1048576).toFixed(1)} MB in ${(F.requests || 0) - h.req} downloads (${((F.fetchMs || 0) - h.fms).toFixed(0)} ms waiting), waits depth ${sk.waitD || 0} offscreen ${sk.waitN || 0}`);
+    sk.waitD = 0;
+    sk.waitN = 0;
   }
   h.last = now;
   h.psh = h.sh;
@@ -10976,6 +11053,14 @@ function _uewg_present(view, ringUsed) {
     g.blitGroups = new Map;
   }
   const src = g.o[view];
+  if (src) {
+    g.presented = src;
+    g.lastBlit = src;
+    g.lastBlitId = view;
+    g.lastReal = now;
+    if (g.beats >= 5) console.log(`[webgpu] loading screen held at 15 fps: ${g.beats} frames while waiting`);
+    g.beats = 0;
+  }
   if (g.cap) g.capEvent({
     present: view,
     tex: src && src.__tex && src.__tex.__id
@@ -11042,7 +11127,7 @@ function _uewg_present(view, ringUsed) {
   };
   if (g.frames === 1 || g.frames % 600 === 0) {
     const s = g.skip;
-    console.log(`[webgpu] frame ${g.frames} (${g.draws} draws so far; skipped: ${s.nopass} no pass, ${s.nopipe} no pipeline, ${s.threw} threw${s.last ? " — " + s.last : ""})`);
+    console.log(`[webgpu] frame ${g.frames} (${g.draws} draws so far; skipped: ${s.nopass} no pass, ${s.nopipe} no pipeline (${s.pendSwap || 0} presented, ${s.pendDepth || 0} depth), ${s.threw} threw${s.last ? " — " + s.last : ""})`);
     g.skip = {
       nopass: 0,
       nopipe: 0,
