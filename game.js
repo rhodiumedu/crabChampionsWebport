@@ -218,9 +218,25 @@ if (ENVIRONMENT_IS_NODE) {
     return f.L;
   };
   const inflate = async buf => new Uint8Array(await new Response(new Blob([ buf ]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
-  const unpack = (f, b, buf) => {
+  // pak index patch: the enemy gib and destructible FX packages are pointed at a tiny static mesh package, so those
+  // particle effects spawn nothing (the grenade, item sprites and crystals are untouched)
+  const PAK_PATCH = {
+    id: 1,
+    edits: [ [ 1247, 748215, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748235, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 748047, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748067, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 748007, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748027, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 748175, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748195, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 748127, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748147, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 748087, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 748107, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 746919, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 746939, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 746959, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 746979, "7f0080e0621100008965dc196211000028050000" ], [ 1247, 746999, "7f0080e05b0900000060dc195b09000040050000" ], [ 1247, 747019, "7f0080e0621100008965dc196211000028050000" ], [ 1248, 402997, "9cd3eb0452fe5704ea29be2ee32d6f9ef5d7e2de" ] ]
+  };
+  const patchPak = (f, b, buf) => {
+    if (f.id !== PAK_PATCH.id) return buf;
+    let out = null;
+    for (const [blk, off, hex] of PAK_PATCH.edits) {
+      if (blk !== b) continue;
+      if (!out) out = new Uint8Array(buf);
+      for (let i = 0; i < hex.length; i += 2) out[off + (i >> 1)] = parseInt(hex.slice(i, i + 2), 16);
+    }
+    return out || buf;
+  };
+  const unpack = async (f, b, buf) => {
     const raw = Math.min(BLOCK, f.size - b * BLOCK);
-    return f.z && buf.length != raw ? inflate(buf) : buf;
+    return patchPak(f, b, f.z && buf.length != raw ? await inflate(buf) : buf);
   };
   async function download(f, b) {
     if (f.stub) return new Uint8Array(Math.min(BLOCK, f.size - b * BLOCK));
@@ -577,9 +593,25 @@ if (ENVIRONMENT_IS_NODE) {
       }
       // tests: window.uewSeedFiles = { "path/under/the/save/folder": base64 } puts files in place before the game starts
       const seed = typeof window !== "undefined" && window.uewSeedFiles;
+      // foliage hiding is on by default: adds foliage.CullAll=1 to the engine settings, so the engine skips drawing all
+      // foliage (grass, bushes, ferns, shrubs and tree leaf scatter). ?nofoliage=0 or the Alt+9 toggle turns it off
+      const noFoliage = ((() => {
+        try {
+          const q = new URLSearchParams(location.search).get("nofoliage");
+          if (q !== null) return q !== "0";
+          return localStorage.getItem("uewNoFoliage") !== "0";
+        } catch (_) {
+          return true;
+        }
+      }))();
       if (seed) for (const [rel, b64] of Object.entries(seed)) {
-        const p = dir + "/" + rel, bin = atob(b64), a = new Uint8Array(bin.length);
+        const p = dir + "/" + rel;
+        let bin = atob(b64), a = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+        if (noFoliage && /(^|\/)Engine\.ini$/i.test(rel)) {
+          const text = (new TextDecoder).decode(a) + "foliage.CullAll=1\n";
+          a = (new TextEncoder).encode(text);
+        }
         FS.mkdirTree(p.slice(0, p.lastIndexOf("/")));
         FS.writeFile(p, a);
       }
